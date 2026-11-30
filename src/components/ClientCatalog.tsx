@@ -1,0 +1,838 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  Check,
+  ChevronRight,
+  CircleHelp,
+  Copy,
+  Heart,
+  LayoutGrid,
+  LogOut,
+  Search,
+  Settings,
+  X,
+} from 'lucide-react';
+import { api } from '../api';
+import type { Category, Sticker } from '../types';
+import { copyStickerAsPng } from '../utils/stickerPng';
+import { BrandLogo } from './BrandLogo';
+import { StickerPreview } from './StickerPreview';
+
+interface ClientCatalogProps {
+  clientEmail: string;
+  isAdminPreview?: boolean;
+  adminToken?: string | null;
+  onLogout: () => void;
+  onOpenAdmin: () => void;
+}
+
+type ClientTab = 'categories' | 'favorites' | 'guide';
+type BackdropMode = 'dark' | 'checker' | 'light';
+
+interface ToastState {
+  sticker: Sticker;
+  mode: 'copied' | 'fallback';
+}
+
+const FAVORITES_KEY = 'colae_favorites_v1';
+
+export function ClientCatalog({
+  clientEmail,
+  isAdminPreview = false,
+  adminToken,
+  onLogout,
+  onOpenAdmin,
+}: ClientCatalogProps) {
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [stickers, setStickers] = useState<Sticker[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [activeTab, setActiveTab] = useState<ClientTab>('categories');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [backdrop, setBackdrop] = useState<BackdropMode>('dark');
+
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const [favorites, setFavorites] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(FAVORITES_KEY);
+      return saved ? (JSON.parse(saved) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError(null);
+
+    api
+      .getCatalog(clientEmail, adminToken || undefined)
+      .then((data) => {
+        if (!active) return;
+        setCategories(data.categories);
+        setStickers(data.stickers);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setLoadError(err instanceof Error ? err.message : 'Não foi possível carregar as figurinhas.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [clientEmail, adminToken]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), toast.mode === 'fallback' ? 6500 : 3200);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  function toggleFavorite(stickerId: string) {
+    setFavorites((prev) => {
+      const next = prev.includes(stickerId)
+        ? prev.filter((id) => id !== stickerId)
+        : [...prev, stickerId];
+      try {
+        localStorage.setItem(FAVORITES_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }
+
+  async function handleCopySticker(sticker: Sticker) {
+    // Call copyStickerAsPng immediately inside click handler to preserve Safari gesture token
+    const result = await copyStickerAsPng(sticker);
+    setCopiedId(sticker.id);
+    setToast({ sticker, mode: result.status });
+
+    window.setTimeout(() => {
+      setCopiedId((current) => (current === sticker.id ? null : current));
+    }, 1700);
+
+    // Update server copy count quietly
+    api
+      .recordCopy(sticker.id)
+      .then(({ copyCount }) => {
+        setStickers((prev) =>
+          prev.map((item) => (item.id === sticker.id ? { ...item, copyCount } : item)),
+        );
+      })
+      .catch(() => undefined);
+  }
+
+  const stickersByCategory = useMemo(() => {
+    const map = new Map<string, Sticker[]>();
+    for (const sticker of stickers) {
+      const list = map.get(sticker.categoryId) || [];
+      list.push(sticker);
+      map.set(sticker.categoryId, list);
+    }
+    return map;
+  }, [stickers]);
+
+  const selectedCategory = useMemo(
+    () => categories.find((c) => c.id === selectedCategoryId) || null,
+    [categories, selectedCategoryId],
+  );
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const filteredCategories = useMemo(() => {
+    if (!normalizedQuery) return categories;
+    return categories.filter((cat) => {
+      const matchCat =
+        cat.name.toLowerCase().includes(normalizedQuery) ||
+        cat.description.toLowerCase().includes(normalizedQuery);
+      if (matchCat) return true;
+      const catStickers = stickersByCategory.get(cat.id) || [];
+      return catStickers.some((s) => s.title.toLowerCase().includes(normalizedQuery));
+    });
+  }, [categories, normalizedQuery, stickersByCategory]);
+
+  const displayedStickers = useMemo(() => {
+    if (activeTab === 'favorites') {
+      const favSet = new Set(favorites);
+      return stickers.filter(
+        (s) =>
+          favSet.has(s.id) &&
+          (!normalizedQuery || s.title.toLowerCase().includes(normalizedQuery)),
+      );
+    }
+    if (selectedCategoryId) {
+      const list = stickersByCategory.get(selectedCategoryId) || [];
+      if (!normalizedQuery) return list;
+      return list.filter((s) => s.title.toLowerCase().includes(normalizedQuery));
+    }
+    if (normalizedQuery) {
+      return stickers.filter((s) => s.title.toLowerCase().includes(normalizedQuery));
+    }
+    return [];
+  }, [activeTab, favorites, normalizedQuery, selectedCategoryId, stickers, stickersByCategory]);
+
+  const backdropSurfaceClass =
+    backdrop === 'dark'
+      ? 'bg-[#1D1219] border-[#4A0D2E]/20'
+      : backdrop === 'checker'
+        ? 'bg-checker-light border-[#4A0D2E]/12'
+        : 'bg-white border-[#4A0D2E]/12';
+
+  const renderStickerGrid = (items: Sticker[]) => (
+    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-5">
+      {items.map((sticker) => {
+        const isCopied = copiedId === sticker.id;
+        const isFav = favorites.includes(sticker.id);
+        return (
+          <div key={sticker.id} className="group flex flex-col">
+            <div className="relative" onContextMenu={(e) => e.preventDefault()}>
+              <button
+                type="button"
+                onClick={() => handleCopySticker(sticker)}
+                aria-label={`Copiar figurinha ${sticker.title}`}
+                className={`no-save-callout relative w-full aspect-square rounded-2xl border p-4 sm:p-5 flex items-center justify-center transition-all duration-150 cursor-pointer active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E] ${backdropSurfaceClass} ${
+                  isCopied
+                    ? 'ring-2 ring-[#F9412E] border-[#F9412E]'
+                    : 'hover:border-[#F9412E]/55'
+                }`}
+              >
+                <div className="w-full h-full transition-transform duration-150 group-hover:scale-[1.04]">
+                  <StickerPreview sticker={sticker} />
+                </div>
+
+                {/* Hover / Tap Copy Hint */}
+                <span
+                  className={`pointer-events-none absolute inset-x-3 bottom-3 py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all duration-150 ${
+                    isCopied
+                      ? 'bg-[#F9412E] text-white opacity-100 translate-y-0'
+                      : 'bg-[#2C081C]/90 text-white opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0'
+                  }`}
+                >
+                  {isCopied ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Copiada!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Clique para copiar</span>
+                    </>
+                  )}
+                </span>
+              </button>
+
+              {/* Favorite toggle (touch-friendly target) */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleFavorite(sticker.id);
+                }}
+                aria-label={isFav ? 'Remover dos favoritos' : 'Salvar nos favoritos'}
+                className={`absolute top-2 right-2 w-9 h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E] ${
+                  isFav
+                    ? 'bg-[#F9412E] text-white'
+                    : backdrop === 'dark'
+                      ? 'bg-black/35 text-white/75 hover:bg-black/55 hover:text-white'
+                      : 'bg-white/85 text-[#6E5A65] hover:bg-white hover:text-[#F9412E] border border-[#4A0D2E]/10'
+                }`}
+              >
+                <Heart className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
+              </button>
+            </div>
+
+            <div className="mt-2.5 px-1 flex items-center justify-between gap-2">
+              <p className="text-sm font-medium text-[#2C081C] truncate">{sticker.title}</p>
+              <span className="text-xs text-[#8A7580] tabular-nums shrink-0">PNG</span>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#FCFBF9] text-[#2C081C]">
+      {/* Strict 3-zone Top Bar Contract (compact on mobile; bottom tab bar handles mobile nav) */}
+      <header className="sticky top-0 z-30 h-[52px] md:h-16 bg-[#FCFBF9]/95 backdrop-blur-md border-b border-[#4A0D2E]/8">
+        <div className="max-w-7xl mx-auto h-full px-4 sm:px-8 flex items-center justify-between gap-4 sm:gap-8">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('categories');
+              setSelectedCategoryId(null);
+              setSearchQuery('');
+            }}
+            className="inline-flex items-center shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E] rounded-lg"
+          >
+            <BrandLogo size="sm" />
+          </button>
+
+          <nav className="hidden md:flex items-center gap-7 text-sm font-medium">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('categories');
+                setSelectedCategoryId(null);
+              }}
+              className={`py-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'categories'
+                  ? 'text-[#4A0D2E] font-semibold border-b-2 border-[#F9412E]'
+                  : 'text-[#6E5A65] hover:text-[#4A0D2E]'
+              }`}
+            >
+              Categorias
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('favorites');
+                setSelectedCategoryId(null);
+              }}
+              className={`py-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'favorites'
+                  ? 'text-[#4A0D2E] font-semibold border-b-2 border-[#F9412E]'
+                  : 'text-[#6E5A65] hover:text-[#4A0D2E]'
+              }`}
+            >
+              Favoritas
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('guide');
+                setSelectedCategoryId(null);
+              }}
+              className={`py-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'guide'
+                  ? 'text-[#4A0D2E] font-semibold border-b-2 border-[#F9412E]'
+                  : 'text-[#6E5A65] hover:text-[#4A0D2E]'
+              }`}
+            >
+              Como colar
+            </button>
+          </nav>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {isAdminPreview ? (
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-[#4A0D2E] text-white text-xs sm:text-sm font-medium hover:bg-[#3A0924] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Settings className="w-3.5 h-3.5" />
+                <span>Voltar ao Admin</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl border border-[#4A0D2E]/15 bg-white text-xs sm:text-sm font-medium text-[#4A0D2E] hover:bg-[#FAF6F2] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sair</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-8 sm:py-10 pb-24">
+        {loading ? (
+          <div className="space-y-6">
+            <div className="h-8 w-64 rounded-lg bg-[#EDE8E2] animate-pulse" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {[1, 2, 3, 4, 5, 6].map((n) => (
+                <div key={n} className="h-64 rounded-2xl bg-[#F2EDE7] animate-pulse" />
+              ))}
+            </div>
+          </div>
+        ) : loadError ? (
+          <div className="max-w-md mx-auto text-center py-16 space-y-4">
+            <h2 className="font-display font-bold text-xl text-[#4A0D2E]">
+              Não foi possível abrir a biblioteca
+            </h2>
+            <p className="text-sm text-[#6E5A65]">{loadError}</p>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="px-5 py-2.5 rounded-xl bg-[#F9412E] text-white text-sm font-semibold hover:bg-[#E13220] transition-colors cursor-pointer"
+            >
+              Entrar novamente
+            </button>
+          </div>
+        ) : activeTab === 'guide' ? (
+          /* Guide View: Como colar nos Stories */
+          <div className="max-w-3xl">
+            <h1 className="font-display font-extrabold text-3xl text-[#4A0D2E]">
+              Como colar nos Stories do Instagram
+            </h1>
+            <p className="mt-2 text-base text-[#6E5A65]">
+              Todas as figurinhas da Colaê são copiadas em PNG com fundo transparente para se integrarem perfeitamente às suas fotos e vídeos.
+            </p>
+
+            <div className="mt-8 space-y-6">
+              <div className="p-6 rounded-2xl bg-white border border-[#4A0D2E]/10 flex gap-5">
+                <span className="font-display font-extrabold text-2xl text-[#F9412E] tabular-nums shrink-0">
+                  01
+                </span>
+                <div>
+                  <h2 className="font-display font-bold text-lg text-[#4A0D2E]">
+                    Toque na figurinha desejada
+                  </h2>
+                  <p className="mt-1 text-sm leading-relaxed text-[#6E5A65]">
+                    Escolha uma categoria e clique diretamente na figurinha. A confirmação &ldquo;Copiada!&rdquo; mostra que o PNG já está na área de transferência.
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-6 rounded-2xl bg-white border border-[#4A0D2E]/10 flex gap-5">
+                <span className="font-display font-extrabold text-2xl text-[#F9412E] tabular-nums shrink-0">
+                  02
+                </span>
+                <div>
+                  <h2 className="font-display font-bold text-lg text-[#4A0D2E]">
+                    Abra os Stories e toque em Texto (Aa)
+                  </h2>
+                  <p className="mt-1 text-sm leading-relaxed text-[#6E5A65]">
+                    No iPhone (iOS), o Instagram costuma exibir o botão &ldquo;Adicionar figurinha&rdquo; automaticamente ou você pode tocar em &ldquo;Colar&rdquo; dentro da ferramenta de texto. No Android, use o teclado (Gboard / Samsung) na aba de área de transferência.
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-6 rounded-2xl bg-white border border-[#4A0D2E]/10 flex gap-5">
+                <span className="font-display font-extrabold text-2xl text-[#F9412E] tabular-nums shrink-0">
+                  03
+                </span>
+                <div>
+                  <h2 className="font-display font-bold text-lg text-[#4A0D2E]">
+                    Ajuste posição, tamanho e publique
+                  </h2>
+                  <p className="mt-1 text-sm leading-relaxed text-[#6E5A65]">
+                    Redimensione com dois dedos, combine várias figurinhas da mesma categoria e publique seu Story com identidade visual profissional.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('categories')}
+              className="mt-8 inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#F9412E] text-white text-sm font-semibold hover:bg-[#E13220] transition-colors cursor-pointer"
+            >
+              <span>Voltar para as categorias</span>
+            </button>
+          </div>
+        ) : activeTab === 'favorites' ? (
+          /* Favorites View */
+          <div className="space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div>
+                <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[#4A0D2E]">
+                  Suas figurinhas favoritas
+                </h1>
+                <p className="mt-1 text-sm text-[#6E5A65] tabular-nums">
+                  {displayedStickers.length}{' '}
+                  {displayedStickers.length === 1 ? 'figurinha salva' : 'figurinhas salvas'} · Clique para copiar em PNG
+                </p>
+              </div>
+
+              {/* Backdrop switcher */}
+              <div className="inline-flex items-center p-1 rounded-xl bg-[#EFEAE4] self-start">
+                {(
+                  [
+                    { id: 'dark', label: 'Escuro' },
+                    { id: 'checker', label: 'Grade' },
+                    { id: 'light', label: 'Claro' },
+                  ] as const
+                ).map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => setBackdrop(option.id)}
+                    className={`px-3.5 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      backdrop === option.id
+                        ? 'bg-white text-[#4A0D2E] shadow-xs'
+                        : 'text-[#6E5A65] hover:text-[#4A0D2E]'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {displayedStickers.length === 0 ? (
+              <div className="py-16 text-center rounded-2xl bg-white border border-[#4A0D2E]/10 px-6">
+                <p className="font-display font-bold text-lg text-[#4A0D2E]">
+                  Nenhuma figurinha favoritada ainda
+                </p>
+                <p className="mt-1.5 text-sm text-[#6E5A65]">
+                  Toque no coração em qualquer figurinha para deixar suas preferidas sempre à mão.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('categories')}
+                  className="mt-5 px-5 py-2.5 rounded-xl bg-[#F9412E] text-white text-sm font-semibold hover:bg-[#E13220] transition-colors cursor-pointer"
+                >
+                  Explorar categorias
+                </button>
+              </div>
+            ) : (
+              renderStickerGrid(displayedStickers)
+            )}
+          </div>
+        ) : selectedCategory ? (
+          /* Inside Category View — Shows all PNG stickers, click copies PNG */
+          <div className="space-y-6">
+            <div className="flex flex-col gap-4">
+              <div className="flex items-center gap-2 text-sm text-[#6E5A65]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategoryId(null);
+                    setSearchQuery('');
+                  }}
+                  className="inline-flex items-center gap-1.5 font-medium text-[#4A0D2E] hover:text-[#F9412E] transition-colors min-h-[40px] pr-2 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>Categorias</span>
+                </button>
+                <span aria-hidden="true">/</span>
+                <span className="font-medium text-[#6E5A65] truncate">{selectedCategory.name}</span>
+              </div>
+
+              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+                <div>
+                  <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[#4A0D2E]">
+                    {selectedCategory.name}
+                  </h1>
+                  <p className="mt-1 text-sm text-[#6E5A65]">
+                    {selectedCategory.description} ·{' '}
+                    <span className="tabular-nums font-medium text-[#4A0D2E]">
+                      {displayedStickers.length}{' '}
+                      {displayedStickers.length === 1 ? 'figurinha' : 'figurinhas'}
+                    </span>{' '}
+                    · Clique em qualquer uma para copiar
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="relative flex-1 sm:flex-initial sm:w-56">
+                    <Search className="w-4 h-4 text-[#8E7784] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Buscar nesta categoria..."
+                      className="w-full h-10 pl-10 pr-3 rounded-xl bg-white border border-[#4A0D2E]/14 text-sm text-[#2C081C] placeholder:text-[#9E8B95] focus:outline-none focus:border-[#F9412E]"
+                    />
+                  </div>
+
+                  {/* Preview backdrop selector (Escuro / Grade / Claro) */}
+                  <div
+                    role="group"
+                    aria-label="Fundo de visualização das figurinhas"
+                    className="inline-flex items-center p-1 rounded-xl bg-[#EFEAE4]"
+                  >
+                    {(
+                      [
+                        { id: 'dark', label: 'Escuro' },
+                        { id: 'checker', label: 'Grade' },
+                        { id: 'light', label: 'Claro' },
+                      ] as const
+                    ).map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        onClick={() => setBackdrop(option.id)}
+                        className={`px-3 py-1.5 min-h-[34px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          backdrop === option.id
+                            ? 'bg-white text-[#4A0D2E] shadow-xs'
+                            : 'text-[#6E5A65] hover:text-[#4A0D2E]'
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {displayedStickers.length === 0 ? (
+              <div className="py-16 text-center rounded-2xl bg-white border border-[#4A0D2E]/10 px-6">
+                <p className="font-display font-bold text-lg text-[#4A0D2E]">
+                  {normalizedQuery
+                    ? 'Nenhuma figurinha encontrada para esta busca'
+                    : 'Esta categoria ainda não possui figurinhas'}
+                </p>
+                <p className="mt-1.5 text-sm text-[#6E5A65]">
+                  {normalizedQuery
+                    ? 'Tente outro termo ou limpe a busca.'
+                    : 'Em breve novas figurinhas em PNG serão adicionadas pelo administrador.'}
+                </p>
+              </div>
+            ) : (
+              renderStickerGrid(displayedStickers)
+            )}
+          </div>
+        ) : (
+          /* Categories Home View */
+          <div className="space-y-8">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
+              <div>
+                <p className="text-xs font-medium text-[#7A6671] mb-1.5">
+                  Acesso ativo · {clientEmail}
+                </p>
+                <h1 className="font-display font-extrabold text-3xl sm:text-4xl text-[#4A0D2E] tracking-tight">
+                  Escolha uma categoria
+                </h1>
+                <p className="mt-1.5 text-sm sm:text-base text-[#6E5A65]">
+                  Abra a pasta desejada e clique na figurinha para copiar o PNG direto para seus Stories.
+                </p>
+              </div>
+
+              <div className="relative w-full md:w-80">
+                <Search className="w-4 h-4 text-[#8E7784] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar categoria ou figurinha..."
+                  className="w-full h-11 pl-11 pr-9 rounded-xl bg-white border border-[#4A0D2E]/15 text-sm text-[#2C081C] placeholder:text-[#9E8B95] focus:outline-none focus:border-[#F9412E] focus:ring-3 focus:ring-[#F9412E]/12 transition-all"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Limpar busca"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#8E7784] hover:text-[#4A0D2E] cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Category Cards Grid */}
+            {filteredCategories.length === 0 ? (
+              <div className="py-16 text-center rounded-2xl bg-white border border-[#4A0D2E]/10 px-6">
+                <p className="font-display font-bold text-lg text-[#4A0D2E]">
+                  Nenhuma categoria encontrada
+                </p>
+                <p className="mt-1 text-sm text-[#6E5A65]">
+                  Tente buscar por outro termo ou explore todas as categorias.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                {filteredCategories.map((category) => {
+                  const catStickers = stickersByCategory.get(category.id) || [];
+                  const previewItems = catStickers.slice(0, 4);
+                  const totalCopies = catStickers.reduce((sum, s) => sum + (s.copyCount || 0), 0);
+
+                  return (
+                    <button
+                      key={category.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategoryId(category.id);
+                        setSearchQuery('');
+                      }}
+                      className="group text-left rounded-2xl bg-white border border-[#4A0D2E]/10 hover:border-[#F9412E]/50 transition-all duration-200 overflow-hidden flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E]"
+                    >
+                      {/* Dark preview collage showing actual PNG stickers inside this category */}
+                      <div className="h-44 sm:h-48 w-full bg-[#1E121A] p-4 grid grid-cols-4 gap-2.5 items-center">
+                        {previewItems.length > 0 ? (
+                          previewItems.map((sticker) => (
+                            <div
+                              key={sticker.id}
+                              className="aspect-square rounded-xl bg-white/[0.05] p-1.5 flex items-center justify-center transition-transform duration-200 group-hover:scale-[1.05]"
+                            >
+                              <StickerPreview sticker={sticker} />
+                            </div>
+                          ))
+                        ) : (
+                          <div className="col-span-4 text-center text-xs text-white/45">
+                            Categoria pronta para receber PNGs
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <h2 className="font-display font-bold text-lg text-[#4A0D2E] group-hover:text-[#F9412E] transition-colors truncate">
+                              {category.name}
+                            </h2>
+                            <ChevronRight className="w-4 h-4 text-[#9E8B95] group-hover:text-[#F9412E] group-hover:translate-x-0.5 transition-all shrink-0" />
+                          </div>
+                          <p className="mt-1 text-sm text-[#6E5A65] line-clamp-2">
+                            {category.description}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-2 text-xs font-medium text-[#7A6671] tabular-nums">
+                          <span>
+                            {catStickers.length}{' '}
+                            {catStickers.length === 1 ? 'figurinha' : 'figurinhas'}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>{totalCopies} cópias</span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Instant sticker results when user searches on the home screen */}
+            {normalizedQuery && displayedStickers.length > 0 && (
+              <section className="pt-4 border-t border-[#4A0D2E]/8 space-y-4">
+                <div className="flex items-center justify-between gap-4">
+                  <h2 className="font-display font-bold text-xl text-[#4A0D2E]">
+                    Figurinhas encontradas ({displayedStickers.length})
+                  </h2>
+                  <span className="text-xs text-[#6E5A65]">Clique para copiar em PNG</span>
+                </div>
+                {renderStickerGrid(displayedStickers)}
+              </section>
+            )}
+          </div>
+        )}
+      </main>
+
+      {/* Non-intrusive copy confirmation toast (positioned above mobile bottom nav; copy-only, no download) */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-20 md:bottom-5 inset-x-4 sm:left-auto sm:right-6 sm:w-[400px] z-50"
+        >
+          <div className="rounded-2xl bg-[#2C081C] text-white px-4 py-3.5 shadow-xl border border-white/10 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-[#F9412E] flex items-center justify-center shrink-0">
+                {toast.mode === 'copied' ? (
+                  <Check className="w-4 h-4 text-white" />
+                ) : (
+                  <Copy className="w-4 h-4 text-white" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold truncate">
+                  {toast.mode === 'copied'
+                    ? `"${toast.sticker.title}" copiada!`
+                    : 'Não foi possível copiar nesta janela'}
+                </p>
+                <p className="text-xs text-white/70">
+                  {toast.mode === 'copied'
+                    ? 'Abra os Stories do Instagram e toque em Colar.'
+                    : 'Permita o acesso à área de transferência ou abra no Safari/Chrome para copiar.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {toast.mode === 'fallback' && (
+                <button
+                  type="button"
+                  onClick={() => handleCopySticker(toast.sticker)}
+                  className="px-3 py-1.5 rounded-lg bg-white/12 hover:bg-white/20 text-xs font-semibold text-white transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  Tentar copiar
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setToast(null)}
+                aria-label="Fechar aviso"
+                className="p-1.5 rounded-lg text-white/60 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Fixed Bottom Navigation Bar */}
+      <nav
+        aria-label="Navegação principal"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#4A0D2E]/10 pb-[env(safe-area-inset-bottom)]"
+      >
+        <div className="grid grid-cols-3 h-[60px] items-center">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('categories');
+              setSelectedCategoryId(null);
+            }}
+            aria-current={activeTab === 'categories' ? 'page' : undefined}
+            className={`h-full min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+              activeTab === 'categories'
+                ? 'text-[#F9412E]'
+                : 'text-[#7A6671] active:text-[#4A0D2E]'
+            }`}
+          >
+            <LayoutGrid className="w-[21px] h-[21px]" strokeWidth={activeTab === 'categories' ? 2.3 : 1.8} />
+            <span className={`text-[11px] leading-none whitespace-nowrap ${activeTab === 'categories' ? 'font-bold' : 'font-medium'}`}>
+              Categorias
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('favorites');
+              setSelectedCategoryId(null);
+            }}
+            aria-current={activeTab === 'favorites' ? 'page' : undefined}
+            className={`h-full min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+              activeTab === 'favorites'
+                ? 'text-[#F9412E]'
+                : 'text-[#7A6671] active:text-[#4A0D2E]'
+            }`}
+          >
+            <Heart
+              className={`w-[21px] h-[21px] ${activeTab === 'favorites' ? 'fill-current' : ''}`}
+              strokeWidth={activeTab === 'favorites' ? 2.2 : 1.8}
+            />
+            <span className={`text-[11px] leading-none whitespace-nowrap ${activeTab === 'favorites' ? 'font-bold' : 'font-medium'}`}>
+              Favoritas
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('guide');
+              setSelectedCategoryId(null);
+            }}
+            aria-current={activeTab === 'guide' ? 'page' : undefined}
+            className={`h-full min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+              activeTab === 'guide'
+                ? 'text-[#F9412E]'
+                : 'text-[#7A6671] active:text-[#4A0D2E]'
+            }`}
+          >
+            <CircleHelp className="w-[21px] h-[21px]" strokeWidth={activeTab === 'guide' ? 2.3 : 1.8} />
+            <span className={`text-[11px] leading-none whitespace-nowrap ${activeTab === 'guide' ? 'font-bold' : 'font-medium'}`}>
+              Como colar
+            </span>
+          </button>
+        </div>
+      </nav>
+    </div>
+  );
+}

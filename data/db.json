@@ -1,0 +1,274 @@
+{
+  "adminPasswordHash": "$2b$10$YoDc307fasDUL0zRVum0fuw.lNJbJL9aXs9QS77l2uTjRJcR4OIjO",
+  "settings": {
+    "accessMode": "open",
+    "welcomeMessage": "Toque em qualquer figurinha para copiar em PNG transparente e colar direto nos seus Stories."
+  },
+  "categories": [
+    {
+      "id": "cat-bom-dia",
+      "name": "Bom Dia & Rotina",
+      "slug": "bom-dia-rotina",
+      "description": "Saudações leves, café, checklist e clima de começo do dia.",
+      "order": 1,
+      "createdAt": "2026-11-22T19:03:39.077Z",
+      "updatedAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "cat-engajamento",
+      "name": "Engajamento & CTA",
+      "slug": "engajamento-cta",
+      "description": "Chamadas para ação, setas, respostas e interação nos Stories.",
+      "order": 2,
+      "createdAt": "2026-11-22T19:03:39.077Z",
+      "updatedAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "cat-vendas",
+      "name": "Vendas & Agenda",
+      "slug": "vendas-agenda",
+      "description": "Avisos de novidade, agenda aberta, promoções e vagas.",
+      "order": 3,
+      "createdAt": "2026-11-22T19:03:39.077Z",
+      "updatedAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "cat-estetica",
+      "name": "Estética & Mood",
+      "slug": "estetica-mood",
+      "description": "Tipografia minimalista, selos editoriais e detalhes limpos.",
+      "order": 4,
+      "createdAt": "2026-11-22T19:03:39.077Z",
+      "updatedAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "cat-fds",
+      "name": "Fim de Semana",
+      "slug": "fim-de-semana",
+      "description": "Clima de sexta, descanso, passeios e celebrações.",
+      "order": 5,
+      "createdAt": "2026-11-22T19:03:39.077Z",
+      "updatedAt": "2026-11-22T19:03:39.077Z"
+    }
+  ],
+  "stickers": [
+    {
+      "id": "stk-01",
+      "categoryId": "cat-bom-dia",
+      "title": "Bom dia!",
+      "kind": "preset",
+      "presetKey": "bom-dia-script",
+      "copyCount": 42,
+      "recommendedBackdrop": "dark",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "stk-02",
+      "categoryId": "cat-bom-dia",
+      "title": "Café primeiro",
+      "kind": "preset",
+      "presetKey": "cafe-primeiro",
+      "copyCount": 31,
+      "recommendedBackdrop": "dark",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "stk-03",
+      "categoryId": "cat-bom-dia",
+      "title": "Rotina de hoje",
+      "kind": "preset",
+      "presetKey": "rotina-hoje",
+      "copyCount": 19,
+      "recommendedBackdrop": "light",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "stk-04",
+      "categoryId": "cat-bom-dia",
+      "title": "Check-in feito",
+      "kind": "preset",
+      "presetKey": "checkin-feito",
+      "copyCount": 24,
+      "recommendedBackdrop": "dark",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "stk-05",
+      "categoryId": "cat-engajamento",
+      "title": "Link aqui ↓",
+      "kind": "preset",
+      "presetKey": "link-aqui",
+      "copyCount": 68,
+      "recommendedBackdrop": "dark",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "stk-06",
+      "categoryId": "cat-engajamento",
+      "title": "Me conta!",
+      "kind": "preset",
+      "presetKey": "me-conta",
+      "copyCount": 29,
+      "recommendedBackdrop": "light",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "stk-07",
+      "categoryId": "cat-engajamento",
+      "title": "Vem ver",
+      "kind": "preset",
+      "presetKey": "vem-ver",
+      "copyCount": 35,
+      "recommendedBackdrop": "dark",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "stk-08",
+      "categoryId": "cat-engajamento",
+      "title": "Salva esse post",
+      "kind": "preset",
+      "presetKey": "salva-esse",
+      "copyCount": 27,
+      "recommendedBackdrop": "dark",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "stk-09",
+      "categoryId": "cat-vendas",
+      "title": "Novidade!",
+      "kind": "preset",
+      "presetKey": "novidade-badge",
+      "copyCount": 53,
+      "recommendedBackdrop": "light",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "stk-10",
+      "categoryId": "cat-vendas",
+      "title": "Agenda aberta",
+      "kind": "preset",
+      "presetKey": "agenda-aberta",
+      "copyCount": 44,
+      "recommendedBackdrop": "dark",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "stk-11",
+      "categoryId": "cat-vendas",
+      "title": "Últimas vagas",
+      "kind": "preset",
+      "presetKey": "ultimas-vagas",
+      "copyCount": 38,
+      "recommendedBackdrop": "light",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "stk-12",
+      "categoryId": "cat-vendas",
+      "title": "Oferta do dia",
+      "kind": "preset",
+      "presetKey": "oferta-dia",
+      "copyCount": 22,
+      "recommendedBackdrop": "dark",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "stk-13",
+      "categoryId": "cat-estetica",
+      "title": "Mood de hoje",
+      "kind": "preset",
+      "presetKey": "mood-hoje",
+      "copyCount": 33,
+      "recommendedBackdrop": "dark",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "stk-14",
+      "categoryId": "cat-estetica",
+      "title": "Bastidores",
+      "kind": "preset",
+      "presetKey": "bastidores-fita",
+      "copyCount": 47,
+      "recommendedBackdrop": "light",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "stk-15",
+      "categoryId": "cat-estetica",
+      "title": "Nota 10/10",
+      "kind": "preset",
+      "presetKey": "nota-dez",
+      "copyCount": 26,
+      "recommendedBackdrop": "dark",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "stk-16",
+      "categoryId": "cat-estetica",
+      "title": "Gratidão",
+      "kind": "preset",
+      "presetKey": "gratidao-serif",
+      "copyCount": 41,
+      "recommendedBackdrop": "dark",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "stk-17",
+      "categoryId": "cat-fds",
+      "title": "Sextou!",
+      "kind": "preset",
+      "presetKey": "sextou-coral",
+      "copyCount": 59,
+      "recommendedBackdrop": "light",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "stk-18",
+      "categoryId": "cat-fds",
+      "title": "Modo off-line",
+      "kind": "preset",
+      "presetKey": "modo-offline",
+      "copyCount": 21,
+      "recommendedBackdrop": "dark",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "stk-19",
+      "categoryId": "cat-fds",
+      "title": "Look do dia",
+      "kind": "preset",
+      "presetKey": "look-dia",
+      "copyCount": 34,
+      "recommendedBackdrop": "dark",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    },
+    {
+      "id": "stk-20",
+      "categoryId": "cat-fds",
+      "title": "Amei demais",
+      "kind": "preset",
+      "presetKey": "amei-demais",
+      "copyCount": 28,
+      "recommendedBackdrop": "light",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    }
+  ],
+  "clients": [
+    {
+      "id": "cli-5994923c",
+      "email": "teste@colae.com.br",
+      "authorized": true,
+      "accessCount": 1,
+      "lastAccessAt": "2026-11-22T19:03:52.814Z",
+      "createdAt": "2026-11-22T19:03:52.814Z"
+    },
+    {
+      "id": "cli-demo-1",
+      "email": "cliente@colae.com.br",
+      "authorized": true,
+      "accessCount": 3,
+      "lastAccessAt": "2026-11-22T19:03:39.077Z",
+      "createdAt": "2026-11-22T19:03:39.077Z"
+    }
+  ]
+}
