@@ -156,7 +156,7 @@ function writes(req:Request,res:Response,next:NextFunction){
       db=committed
       async function finish(){
         try{
-          if(!previewOnly && (!process.env.VERCEL || res.locals.admin) && dirty && res.statusCode<400){
+          if(!previewOnly && (!process.env.VERCEL || res.locals.admin || (process.env.VERCEL_ENV==='production' && (req.originalUrl==='/api/client/access' || req.originalUrl.startsWith('/api/stickers/')))) && dirty && res.statusCode<400){
             if(req.file || req.files){
               const session=res.locals.admin
               if(!session) throw Error('Sessão expirada')
@@ -824,7 +824,7 @@ export async function startServer() {
       const options = conversionOptions(req.body ?? {});
       const files = req.files as Express.Multer.File[];
       if (error || !options || !files?.length) {
-        res.status(400).json({error:'Confira as dimensões e o limite de 30 arquivos de até 8 MB.'});
+        res.status(400).json({error:'Confira as dimensões e o limite de 4 MB por lote.'});
         return;
       }
       const sizes = [];

@@ -916,7 +916,7 @@ export function AdminPanel({
                     Arraste ou selecione arquivos PNG, WebP ou AVIF
                   </p>
                   <p className="mt-1 text-sm text-[#6E5A65]">
-                    Até 30 arquivos de 8 MB cada. A conversão mantém a transparência.
+                    Envio em lotes de até 4 MB. A conversão mantém a transparência.
                   </p>
                 </div>
 
