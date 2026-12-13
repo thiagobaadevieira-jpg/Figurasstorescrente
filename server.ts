@@ -475,6 +475,18 @@ async function convertSticker(buffer: Buffer, options: NonNullable<ReturnType<ty
     .toBuffer({resolveWithObject: true});
 }
 
+function mediaSignature(until:string){
+  return crypto.createHmac('sha256',process.env.COLAE_PASSWORD!).update('colae-media-v1:'+until).digest('hex')
+}
+function allowMedia(res:Response){
+  if(!process.env.VERCEL || previewOnly) return
+  const until=String(Date.now()+3600000)
+  res.cookie('__Host-colae-media',until+'.'+mediaSignature(until),{maxAge:3600000,httpOnly:true,secure:true,sameSite:'strict',path:'/'})
+}
+function mediaAllowed(req:Request){
+  const match=req.headers.cookie?.match(/(?:^|; *)__Host-colae-media=([0-9]{13})[.]([a-f0-9]{64})(?:;|$)/)
+  return !!match && Number(match[1])>Date.now() && safeTokenCompare(match[2],mediaSignature(match[1]))
+}
 export async function startServer() {
   committed=db=await readStore();
   const app = express();
@@ -496,6 +508,7 @@ export async function startServer() {
     const file=req.params.file
     if(previewOnly || !/^[a-zA-Z0-9_-]+[.](png|jpg|jpeg|avif|webp)$/i.test(file)) return res.sendStatus(404)
     try {
+      if(!mediaAllowed(req)) return res.sendStatus(401)
       const active=await readStore()
       if(![active.homeBanner.filename,...active.products.filter(p=>p.active).map(p=>p.coverFilename),...active.stickers.map(s=>s.filename)].includes(file)) return res.sendStatus(404)
       const bytes=await downloadMedia(file)
@@ -565,7 +578,7 @@ export async function startServer() {
     const now = new Date().toISOString();
     let client = db.clients.find((c) => c.email.toLowerCase() === rawEmail);
 
-    if (db.settings.accessMode === 'restricted') {
+    if (process.env.VERCEL || db.settings.accessMode === 'restricted') {
       if (!client || !client.authorized) {
         res.status(403).json({
           error: 'Este e-mail ainda não está liberado. Fale com o administrador para autorizar seu acesso.',
@@ -602,7 +615,7 @@ export async function startServer() {
     res.json({
       ok: true,
       email: client.email,
-      accessCount: client.accessCount,
+      accessCount: process.env.VERCEL ? undefined : client.accessCount,
     });
   });
 
@@ -618,7 +631,7 @@ export async function startServer() {
         return;
       }
       const existing = db.clients.find((c) => c.email.toLowerCase() === clientEmail);
-      if (db.settings.accessMode === 'restricted' && (!existing || !existing.authorized)) {
+      if ((process.env.VERCEL || db.settings.accessMode === 'restricted') && (!existing || !existing.authorized)) {
         res.status(403).json({ error: 'E-mail sem autorização ativa.' });
         return;
       }
@@ -628,6 +641,7 @@ export async function startServer() {
       }
     }
 
+    allowMedia(res)
     const sortedCategories = [...db.categories].sort((a, b) => a.order - b.order);
     const clientProducts = [...db.products]
       .filter((p) => p.active)
@@ -667,6 +681,7 @@ export async function startServer() {
 
   // Increment sticker copy counter
   app.post('/api/stickers/:id/copy', (req, res) => {
+    if(process.env.VERCEL && !previewOnly && !mediaAllowed(req)) return res.sendStatus(401)
     const sticker = db.stickers.find((s) => s.id === req.params.id);
     if (!sticker) {
       res.status(404).json({ error: 'Figurinha não encontrada.' });
@@ -706,6 +721,7 @@ export async function startServer() {
   // Admin overview
   app.get('/api/admin/overview', requireAdmin, (_req, res) => {
     const sortedCategories = [...db.categories].sort((a, b) => a.order - b.order);
+    allowMedia(res)
     const sortedProducts = [...db.products].sort((a, b) => a.order - b.order);
     const totalCopies = db.stickers.reduce((acc, s) => acc + (s.copyCount || 0), 0);
     res.json({

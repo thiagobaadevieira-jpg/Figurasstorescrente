@@ -40,14 +40,34 @@ function stickerForm(files: File[], options: ConversionOptions) {
   return form;
 }
 
+function batches(files:File[]){
+  const parts:File[][]=[]
+  let bytes=0
+  for(const file of files){
+    if(file.size>4000000) throw Error('O arquivo '+file.name+' ultrapassa o limite de 4 MB.')
+    if(!parts.length || bytes+file.size>4000000 || parts[parts.length-1].length>=30){
+      parts.push([])
+      bytes=0
+    }
+    parts[parts.length-1].push(file)
+    bytes+=file.size
+  }
+  return parts
+}
+
 export const api = {
-  estimateStickers(token: string, files: File[], options: ConversionOptions, signal: AbortSignal) {
-    return requestJson<{sizes: {bytes: number; width: number; height: number}[]}>('/api/admin/stickers/estimate', {
+  async estimateStickers(token: string, files: File[], options: ConversionOptions, signal: AbortSignal) {
+    const sizes=[]
+    for(const part of batches(files)){
+    const result=await requestJson<{sizes: {bytes: number; width: number; height: number}[]}>('/api/admin/stickers/estimate', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + token },
-      body: stickerForm(files, options),
+      body: stickerForm(part, options),
       signal,
     });
+    sizes.push(...result.sizes)
+    }
+    return {sizes}
   },
   getPublicSettings(): Promise<PublicSettingsResponse> {
     return requestJson('/api/public/settings');
@@ -141,14 +161,28 @@ export const api = {
     titles: string[],
     options: ConversionOptions,
   ): Promise<{ created: Sticker[]; rejected: string[] }> {
-    const form = stickerForm(files, options);
+    const created:Sticker[]=[],rejected:string[]=[]
+    let offset=0
+    for(const part of batches(files)){
+    const form = stickerForm(part, options);
     form.append('categoryId', categoryId);
-    form.append('titles', JSON.stringify(titles));
-    return requestJson('/api/admin/stickers', {
+    form.append('titles', JSON.stringify(titles.slice(offset,offset+part.length)));
+    try {
+    const result=await requestJson<{created:Sticker[];rejected:string[]}>('/api/admin/stickers', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
       body: form,
     });
+    created.push(...result.created)
+    rejected.push(...result.rejected)
+    } catch(error){
+      if(!created.length) throw error
+      rejected.push(...files.slice(offset).map(file=>file.name))
+      break
+    }
+    offset+=part.length
+    }
+    return {created,rejected}
   },
 
   updateSticker(
