@@ -528,14 +528,14 @@ export function ClientCatalog({
                   setSelectedCategoryId(null);
                   setSearchQuery('');
                 }}
-                className="group w-full text-left rounded-3xl overflow-hidden border border-[#4A0D2E]/12 hover:border-[#F9412E]/60 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E] block bg-[#2C081C]"
+                className="group mx-auto max-w-full text-left rounded-3xl overflow-hidden border border-[#4A0D2E]/12 hover:border-[#F9412E]/60 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E] block bg-[#2C081C]"
               >
                 {homeBanner.imageUrl ? (
                   <div className="relative w-full">
                     <img
                       src={homeBanner.imageUrl}
                       alt={homeBanner.title || 'Figurinhas para Stories'}
-                      className="w-full h-auto max-h-[420px] object-cover block transition-transform duration-300 group-hover:scale-[1.015]"
+                      className="block w-auto max-w-full h-auto"
                     />
                   </div>
                 ) : (
