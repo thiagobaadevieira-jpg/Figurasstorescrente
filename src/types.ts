@@ -37,6 +37,7 @@ export interface ClientAccess {
 }
 
 export interface AppSettings {
+  gridDarkness?: number;
   /** 'open': any valid email can enter (and is logged); 'restricted': only authorized emails */
   accessMode: 'open' | 'restricted';
   welcomeMessage: string;

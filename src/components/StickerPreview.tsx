@@ -9,8 +9,9 @@ interface StickerPreviewProps {
 }
 
 export function StickerPreview({ sticker, className = '' }: StickerPreviewProps) {
+  const preview=sticker.imageUrl?.replace('/uploads/','/preview/');
   const [src, setSrc] = useState<string | null>(
-    sticker.kind === 'upload' && sticker.imageUrl ? sticker.imageUrl : null,
+    sticker.kind === 'upload' && sticker.imageUrl ? preview! : null,
   );
   const [failed, setFailed] = useState(false);
 
@@ -19,7 +20,7 @@ export function StickerPreview({ sticker, className = '' }: StickerPreviewProps)
     setFailed(false);
 
     if (sticker.kind === 'upload' && sticker.imageUrl) {
-      setSrc(sticker.imageUrl);
+      setSrc(preview!);
       return;
     }
 

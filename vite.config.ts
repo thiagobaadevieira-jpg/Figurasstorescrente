@@ -98,25 +98,11 @@ export default defineConfig(() => {
                 },
               },
             },
-            {
-              urlPattern: /\/api\/catalog$/i,
-              handler: 'NetworkFirst',
-              options: {
-                cacheName: 'colae-catalog-cache',
-                networkTimeoutSeconds: 4,
-                expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 7,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
+
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: false,
           type: 'module',
         },
       }),

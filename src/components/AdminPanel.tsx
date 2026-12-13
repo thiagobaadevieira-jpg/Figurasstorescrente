@@ -1,3 +1,4 @@
+import { defaultGridDarkness, gridTone } from '../utils/gridTone';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import {
   ArrowDown,
@@ -37,7 +38,7 @@ interface AdminPanelProps {
 
 type AdminSection = 'products' | 'upload' | 'stickers' | 'categories' | 'clients' | 'settings';
 
-interface QueuedPngFile {
+interface QueuedStickerFile {
   id: string;
   file: File;
   previewUrl: string;
@@ -45,10 +46,23 @@ interface QueuedPngFile {
 }
 
 function formatBytes(bytes?: number): string {
-  if (!bytes) return 'PNG';
+  if (bytes == null) return 'Tamanho indisponível';
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function stickerFormat(sticker: Sticker): string {
+  const extension = sticker.imageUrl?.match(/\.(png|webp|avif)(?:[?#]|$)/i)?.[1];
+  if (extension) return extension.toUpperCase() === 'WEBP' ? 'WebP' : extension.toUpperCase();
+  return sticker.kind === 'preset' ? 'PNG' : 'Formato desconhecido';
+}
+
+function totalMegabytes(stickers: Sticker[]): string {
+  const bytes = stickers.reduce((sum, item) => sum + (item.fileSize ?? 0), 0);
+  const mb = bytes / (1024 * 1024);
+  const value = mb > 0 && mb < 0.01 ? '< 0,01' : mb.toLocaleString('pt-BR', {maximumFractionDigits: 2});
+  return value + ' MB' + (stickers.some(item => item.fileSize == null) ? ' (parcial)' : '');
 }
 
 function formatDate(iso: string | null): string {
@@ -73,6 +87,7 @@ export function AdminPanel({
   onExitToClient,
   onPreviewAsClient,
 }: AdminPanelProps) {
+  const [adminEmail,setAdminEmail]=useState('');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
@@ -84,8 +99,40 @@ export function AdminPanel({
 
   // Upload state
   const [uploadCategoryId, setUploadCategoryId] = useState('');
-  const [uploadBackdrop, setUploadBackdrop] = useState<'dark' | 'light'>('dark');
-  const [queuedFiles, setQueuedFiles] = useState<QueuedPngFile[]>([]);
+  const [queuedFiles, setQueuedFiles] = useState<QueuedStickerFile[]>([]);
+  const [quality, setQuality] = useState(80);
+  const [height, setHeight] = useState('1080');
+  const [width, setWidth] = useState('1080');
+  const [locked, setLocked] = useState(true);
+  const options = useMemo(() => ({
+    quality, height: Number(height), width: locked ? undefined : Number(width),
+  }), [quality, height, width, locked]);
+  const validSize = [options.height, options.width ?? 1].every(n => Number.isInteger(n) && n > 0 && n <= 8192);
+  const [estimate, setEstimate] = useState<{key: string; sizes: {bytes: number; width: number; height: number}[]; error?: string}>();
+  const estimateKey = JSON.stringify([options, queuedFiles.map(item => item.id)]);
+  const current = estimate?.key === estimateKey ? estimate : undefined;
+  const queueRef = useRef(queuedFiles);
+  queueRef.current = queuedFiles;
+
+  useEffect(() => {
+    if (!adminToken || !validSize || !queueRef.current.length) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const files = queueRef.current.map(item => item.file);
+        const {sizes} = await api.estimateStickers(adminToken, files, options, controller.signal);
+        if (!controller.signal.aborted) setEstimate({key: estimateKey, sizes});
+      } catch (error) {
+        if (!controller.signal.aborted) setEstimate({key: estimateKey, sizes: [],
+          error: error instanceof Error ? error.message : 'Falha ao calcular tamanho.'});
+      }
+    }, 450);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [adminToken, estimateKey, options, validSize]);
+
   const [isDragging, setIsDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [showInlineCategory, setShowInlineCategory] = useState(false);
@@ -95,7 +142,6 @@ export function AdminPanel({
   // Library state
   const [libraryCategoryFilter, setLibraryCategoryFilter] = useState<string>('all');
   const [librarySearch, setLibrarySearch] = useState('');
-  const [libraryBackdrop, setLibraryBackdrop] = useState<'dark' | 'checker' | 'light'>('dark');
   const [editingSticker, setEditingSticker] = useState<Sticker | null>(null);
   const [editStickerTitle, setEditStickerTitle] = useState('');
   const [editStickerCat, setEditStickerCat] = useState('');
@@ -114,8 +160,9 @@ export function AdminPanel({
   const [clientSearch, setClientSearch] = useState('');
 
   // Settings state
+  const [gridDarkness, setGridDarkness] = useState(defaultGridDarkness);
   const [welcomeDraft, setWelcomeDraft] = useState('');
-  const [newAdminPassword, setNewAdminPassword] = useState('');
+
   const [savingSettings, setSavingSettings] = useState(false);
 
   const showNotice = useCallback((type: 'ok' | 'error', text: string) => {
@@ -134,6 +181,7 @@ export function AdminPanel({
       const data = await api.getAdminOverview(token);
       setOverview(data);
       setWelcomeDraft(data.settings.welcomeMessage);
+      setGridDarkness(data.settings.gridDarkness ?? defaultGridDarkness);
       setUploadCategoryId((prev) =>
         prev && data.categories.some((c) => c.id === prev)
           ? prev
@@ -160,16 +208,16 @@ export function AdminPanel({
   // Clean up object URLs on unmount
   useEffect(() => {
     return () => {
-      queuedFiles.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+      queueRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl));
     };
-  }, [queuedFiles]);
+  }, []);
 
   async function handleAdminLogin(e: FormEvent) {
     e.preventDefault();
     setLoginError(null);
     setLoggingIn(true);
     try {
-      const res = await api.adminLogin(password);
+      const res = await api.adminLogin(adminEmail,password);
       setPassword('');
       onAuthenticated(res.token);
     } catch (err) {
@@ -179,37 +227,37 @@ export function AdminPanel({
     }
   }
 
-  function addPngFiles(fileList: FileList | File[]) {
+  function addStickerFiles(fileList: FileList | File[]) {
     const incoming = Array.from(fileList);
-    const validPngs: QueuedPngFile[] = [];
+    const validFiles: QueuedStickerFile[] = [];
     let skipped = 0;
 
     for (const file of incoming) {
-      const isPng = file.type === 'image/png' || file.name.toLowerCase().endsWith('.png');
-      if (!isPng) {
+      const supported = ['image/png', 'image/webp', 'image/avif'].includes(file.type) || /\.(png|webp|avif)$/i.test(file.name);
+      if (!supported) {
         skipped += 1;
         continue;
       }
       const cleanTitle = file.name
-        .replace(/\.png$/i, '')
+        .replace(/\.(png|webp|avif)$/i, '')
         .replace(/[-_]+/g, ' ')
         .trim();
-      validPngs.push({
+      validFiles.push({
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         file,
         previewUrl: URL.createObjectURL(file),
-        title: cleanTitle || 'Figurinha PNG',
+        title: cleanTitle || 'Figurinha',
       });
     }
 
     if (skipped > 0) {
       showNotice(
         'error',
-        `${skipped} ${skipped === 1 ? 'arquivo ignorado' : 'arquivos ignorados'}: envie apenas imagens em formato .PNG.`,
+        `${skipped} ${skipped === 1 ? 'arquivo ignorado' : 'arquivos ignorados'}: envie apenas imagens em PNG, WebP ou AVIF.`,
       );
     }
-    if (validPngs.length > 0) {
-      setQueuedFiles((prev) => [...prev, ...validPngs]);
+    if (validFiles.length > 0) {
+      setQueuedFiles((prev) => [...prev, ...validFiles]);
     }
   }
 
@@ -217,7 +265,7 @@ export function AdminPanel({
     e.preventDefault();
     setIsDragging(false);
     if (e.dataTransfer.files?.length) {
-      addPngFiles(e.dataTransfer.files);
+      addStickerFiles(e.dataTransfer.files);
     }
   }
 
@@ -230,7 +278,7 @@ export function AdminPanel({
   }
 
   async function handleUploadQueued() {
-    if (!adminToken || queuedFiles.length === 0) return;
+    if (!adminToken || uploading || !current?.sizes || queuedFiles.length === 0) return;
     if (!uploadCategoryId) {
       showNotice('error', 'Crie ou selecione uma categoria antes de enviar.');
       return;
@@ -243,14 +291,20 @@ export function AdminPanel({
         uploadCategoryId,
         queuedFiles.map((q) => q.file),
         queuedFiles.map((q) => q.title),
-        uploadBackdrop,
+        options,
       );
+      const originalBytes = queuedFiles.reduce((total, item) => total + item.file.size, 0);
+      const storedBytes = result.created.reduce((total, item) => total + (item.fileSize ?? 0), 0);
       queuedFiles.forEach((q) => URL.revokeObjectURL(q.previewUrl));
       setQueuedFiles([]);
       await loadOverview(adminToken);
+      if (result.rejected.length) {
+        showNotice('error', result.created.length + ' publicadas. Arquivos inválidos: ' + result.rejected.join(', '));
+        return;
+      }
       showNotice(
         'ok',
-        `${result.created.length} ${result.created.length === 1 ? 'figurinha PNG publicada' : 'figurinhas PNG publicadas'} com sucesso.`,
+        `${result.created.length} ${result.created.length === 1 ? 'figurinha publicada' : 'figurinhas publicadas'} em WebP. ${formatBytes(originalBytes)} → ${formatBytes(storedBytes)}.`,
       );
     } catch (err) {
       showNotice('error', err instanceof Error ? err.message : 'Erro ao enviar figurinhas.');
@@ -429,9 +483,10 @@ export function AdminPanel({
     try {
       await api.updateSettings(adminToken, {
         welcomeMessage: welcomeDraft,
-        newPassword: newAdminPassword.trim() || undefined,
+        gridDarkness,
+
       });
-      setNewAdminPassword('');
+
       await loadOverview(adminToken);
       showNotice('ok', 'Configurações salvas com sucesso.');
     } catch (err) {
@@ -492,11 +547,12 @@ export function AdminPanel({
               Painel Administrativo
             </h1>
             <p className="mt-1.5 text-sm text-[#6E5A65]">
-              Gerencie categorias, suba figurinhas em PNG transparente e controle os e-mails de acesso.
+              Gerencie categorias, suba figurinhas em PNG, WebP ou AVIF e controle os e-mails de acesso.
             </p>
 
             <form onSubmit={handleAdminLogin} className="mt-6 space-y-4">
               <div>
+                <label className="block text-sm font-semibold">E-mail do administrador<input type="email" required autoComplete="username" className="block w-full rounded-xl border p-3 mb-4" value={adminEmail} onChange={e=>setAdminEmail(e.target.value)}/></label>
                 <label htmlFor="admin-password" className="block text-sm font-semibold text-[#4A0D2E] mb-1.5">
                   Senha de administrador
                 </label>
@@ -530,7 +586,7 @@ export function AdminPanel({
             </form>
 
             <p className="mt-5 pt-4 border-t border-[#4A0D2E]/8 text-xs text-[#7A6671]">
-              Senha inicial de teste: <span className="font-mono font-semibold text-[#4A0D2E]">colae2026</span> (você pode alterá-la em Configurações).
+              Use o e-mail e a senha cadastrados no Supabase Auth.
             </p>
           </div>
         </main>
@@ -540,7 +596,7 @@ export function AdminPanel({
 
   const navItems: { id: AdminSection; label: string; shortLabel: string; icon: typeof Upload }[] = [
     { id: 'products', label: 'Home & Produtos', shortLabel: 'Home', icon: Store },
-    { id: 'upload', label: 'Subir PNGs', shortLabel: 'Subir', icon: Upload },
+    { id: 'upload', label: 'Subir figurinhas', shortLabel: 'Subir', icon: Upload },
     { id: 'stickers', label: 'Figurinhas', shortLabel: 'Figurinhas', icon: Images },
     { id: 'categories', label: 'Categorias', shortLabel: 'Categorias', icon: FolderPlus },
     { id: 'clients', label: 'Clientes (E-mails)', shortLabel: 'Clientes', icon: Users },
@@ -549,12 +605,6 @@ export function AdminPanel({
 
   const mobileNavItems = navItems.filter((item) => item.id !== 'settings');
 
-  const libBackdropClass =
-    libraryBackdrop === 'dark'
-      ? 'bg-[#1D1219]'
-      : libraryBackdrop === 'checker'
-        ? 'bg-checker-light'
-        : 'bg-[#F8F6F3]';
 
   return (
     <div className="min-h-screen bg-[#FCFBF9] text-[#2C081C] flex flex-col lg:flex-row">
@@ -668,7 +718,7 @@ export function AdminPanel({
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#F9412E] hover:bg-[#E13220] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Upload className="w-4 h-4" />
-                  <span>Subir figurinhas PNG</span>
+                  <span>Subir figurinhas</span>
                 </button>
               )}
             </div>
@@ -677,9 +727,12 @@ export function AdminPanel({
             {overview && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
                 <div className="rounded-xl bg-[#FCFBF9] border border-[#4A0D2E]/10 px-4 py-3">
-                  <p className="text-xs text-[#7A6671]">Figurinhas PNG</p>
+                  <p className="text-xs text-[#7A6671]">Figurinhas</p>
                   <p className="mt-1 font-display font-extrabold text-2xl text-[#4A0D2E] tabular-nums">
                     {overview.stats.totalStickers}
+                    <span className="ml-2 inline-block text-sm font-medium text-[#7A6671]">
+                      {totalMegabytes(overview.stickers)}
+                    </span>
                   </p>
                 </div>
                 <div className="rounded-xl bg-[#FCFBF9] border border-[#4A0D2E]/10 px-4 py-3">
@@ -745,7 +798,7 @@ export function AdminPanel({
             /* SECTION 1: UPLOAD PNG STICKERS */
             <div className="space-y-6">
               <div className="rounded-2xl bg-white border border-[#4A0D2E]/10 p-6 space-y-5">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <label htmlFor="upload-category" className="text-sm font-semibold text-[#4A0D2E]">
@@ -792,36 +845,34 @@ export function AdminPanel({
                       </select>
                     )}
                   </div>
-
-                  <div>
-                    <p className="text-sm font-semibold text-[#4A0D2E] mb-1.5">
-                      Fundo de prévia ao selecionar
-                    </p>
-                    <div className="inline-flex items-center p-1 rounded-xl bg-[#EFEAE4]">
-                      <button
-                        type="button"
-                        onClick={() => setUploadBackdrop('dark')}
-                        className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                          uploadBackdrop === 'dark'
-                            ? 'bg-white text-[#4A0D2E] shadow-xs'
-                            : 'text-[#6E5A65]'
-                        }`}
-                      >
-                        Fundo escuro (ideal para PNG branco)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setUploadBackdrop('light')}
-                        className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                          uploadBackdrop === 'light'
-                            ? 'bg-white text-[#4A0D2E] shadow-xs'
-                            : 'text-[#6E5A65]'
-                        }`}
-                      >
-                        Fundo claro
-                      </button>
+                  <fieldset disabled={uploading} className="min-w-0">
+                    <label htmlFor="quality" className="flex justify-between text-sm font-semibold">
+                      Qualidade WebP <output className="text-[#F9412E]">{quality}%</output>
+                    </label>
+                    <input id="quality" type="range" min="1" max="100" value={quality}
+                      onChange={e => setQuality(e.target.valueAsNumber)}
+                      className="w-full mt-3 accent-[#F9412E] cursor-pointer" />
+                    <div className="flex justify-between text-xs text-[#7A6671]"><span>Menor arquivo</span><span>Mais detalhes</span></div>
+                  </fieldset>
+                  <fieldset disabled={uploading} className="min-w-0 space-y-3">
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="text-sm font-semibold">Largura (px)
+                        <input type="number" min="1" max="8192" disabled={locked} placeholder="Auto"
+                          value={locked ? '' : width} onChange={e => setWidth(e.target.value)}
+                          className="block w-full mt-1.5 h-11 px-3 border border-[#4A0D2E]/20 rounded-xl disabled:bg-stone-100 font-normal" />
+                      </label>
+                      <label className="text-sm font-semibold">Altura (px)
+                        <input type="number" min="1" max="8192" value={height} onChange={e => setHeight(e.target.value)}
+                          className="block w-full mt-1.5 h-11 px-3 border border-[#4A0D2E]/20 rounded-xl font-normal" />
+                      </label>
                     </div>
-                  </div>
+                    <label className="flex items-center gap-2 text-sm cursor-pointer">
+                      <input type="checkbox" role="switch" checked={locked} onChange={e => setLocked(e.target.checked)}
+                        className="appearance-none w-9 h-5 rounded-full bg-stone-300 checked:bg-[#F9412E] p-0.5 before:block before:rounded-full before:size-4 before:bg-white checked:before:translate-x-4 cursor-pointer" />
+                      Manter proporção original
+                    </label>
+                    {!validSize && <p role="alert">Use dimensões inteiras entre 1 e 8192 px.</p>}
+                  </fieldset>
                 </div>
 
                 {/* Drag & Drop PNG Zone */}
@@ -850,10 +901,10 @@ export function AdminPanel({
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="image/png,.png"
+                    accept="image/png,.png,image/webp,.webp,image/avif,.avif"
                     multiple
                     onChange={(e) => {
-                      if (e.target.files?.length) addPngFiles(e.target.files);
+                      if (e.target.files?.length) addStickerFiles(e.target.files);
                       e.target.value = '';
                     }}
                     className="hidden"
@@ -862,10 +913,10 @@ export function AdminPanel({
                     <Upload className="w-6 h-6" />
                   </div>
                   <p className="font-display font-bold text-lg text-[#4A0D2E]">
-                    Arraste suas figurinhas em PNG ou clique para escolher
+                    Arraste ou selecione arquivos PNG, WebP ou AVIF
                   </p>
                   <p className="mt-1 text-sm text-[#6E5A65]">
-                    Você pode subir até 30 arquivos .PNG transparentes por vez (máx. 8 MB cada).
+                    Até 30 arquivos de 8 MB cada. A conversão mantém a transparência.
                   </p>
                 </div>
 
@@ -874,7 +925,12 @@ export function AdminPanel({
                   <div className="space-y-4 pt-2">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <p className="text-sm font-semibold text-[#4A0D2E] tabular-nums">
-                        Prontas para publicar ({queuedFiles.length})
+                        Fila de publicação ({queuedFiles.length})
+                        <span className="block text-xs font-normal mt-1" aria-live="polite">
+                          {!validSize ? 'Confira as dimensões' : current?.error ?? (current
+                            ? 'WebP estimado: ' + formatBytes(current.sizes.reduce((sum, item) => sum + item.bytes, 0))
+                            : 'Calculando tamanho…')}
+                        </span>
                       </p>
                       <div className="flex items-center gap-2">
                         <button
@@ -889,14 +945,14 @@ export function AdminPanel({
                         </button>
                         <button
                           type="button"
-                          disabled={uploading}
+                          disabled={uploading || !validSize || !current?.sizes.length}
                           onClick={handleUploadQueued}
                           className="px-5 py-2.5 rounded-xl bg-[#F9412E] hover:bg-[#E13220] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
                         >
                           <Check className="w-4 h-4" />
                           <span>
                             {uploading
-                              ? 'Enviando PNGs...'
+                              ? 'Convertendo e publicando…'
                               : `Publicar ${queuedFiles.length} ${queuedFiles.length === 1 ? 'figurinha' : 'figurinhas'}`}
                           </span>
                         </button>
@@ -904,15 +960,14 @@ export function AdminPanel({
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-                      {queuedFiles.map((item) => (
+                      {queuedFiles.map((item, index) => (
                         <div
                           key={item.id}
                           className="rounded-xl border border-[#4A0D2E]/12 bg-white overflow-hidden flex flex-col"
                         >
                           <div
-                            className={`relative aspect-square p-3 flex items-center justify-center ${
-                              uploadBackdrop === 'dark' ? 'bg-checker-dark' : 'bg-checker-light'
-                            }`}
+                            style={gridTone(overview.settings.gridDarkness)}
+                            className="relative aspect-square p-3 flex items-center justify-center bg-checker-light"
                           >
                             <img
                               src={item.previewUrl}
@@ -943,8 +998,14 @@ export function AdminPanel({
                               className="w-full text-xs font-medium text-[#2C081C] px-2 py-1 rounded-md border border-[#4A0D2E]/12 focus:outline-none focus:border-[#F9412E]"
                             />
                             <p className="text-[11px] text-[#8A7580] px-1 tabular-nums">
-                              {formatBytes(item.file.size)} · PNG
+                              {formatBytes(item.file.size)} · {item.file.name.split('.').pop()?.toUpperCase()}
                             </p>
+                            {current?.sizes[index] && (
+                              <p className="text-xs text-[#4A0D2E] font-semibold px-1">
+                                WebP · {formatBytes(current.sizes[index].bytes)}
+                                <br />{current.sizes[index].width} × {current.sizes[index].height} px
+                              </p>
+                            )}
                           </div>
                         </div>
                       ))}
@@ -984,28 +1045,6 @@ export function AdminPanel({
                   </div>
                 </div>
 
-                <div className="inline-flex items-center p-1 rounded-xl bg-[#EFEAE4]">
-                  {(
-                    [
-                      { id: 'dark', label: 'Escuro' },
-                      { id: 'checker', label: 'Grade' },
-                      { id: 'light', label: 'Claro' },
-                    ] as const
-                  ).map((mode) => (
-                    <button
-                      key={mode.id}
-                      type="button"
-                      onClick={() => setLibraryBackdrop(mode.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                        libraryBackdrop === mode.id
-                          ? 'bg-white text-[#4A0D2E] shadow-xs'
-                          : 'text-[#6E5A65]'
-                      }`}
-                    >
-                      {mode.label}
-                    </button>
-                  ))}
-                </div>
               </div>
 
               {filteredStickers.length === 0 ? (
@@ -1018,17 +1057,17 @@ export function AdminPanel({
                     onClick={() => setSection('upload')}
                     className="mt-4 px-5 py-2.5 rounded-xl bg-[#F9412E] text-white text-sm font-semibold cursor-pointer"
                   >
-                    Subir figurinhas PNG
+                    Subir figurinhas
                   </button>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+                <div style={gridTone(overview.settings.gridDarkness)} className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
                   {filteredStickers.map((sticker) => (
                     <div
                       key={sticker.id}
                       className="rounded-2xl bg-white border border-[#4A0D2E]/10 overflow-hidden flex flex-col"
                     >
-                      <div className={`aspect-square p-4 flex items-center justify-center ${libBackdropClass}`}>
+                      <div className="aspect-square p-4 flex items-center justify-center bg-checker-light">
                         <StickerPreview sticker={sticker} />
                       </div>
                       <div className="p-3.5 flex-1 flex flex-col justify-between gap-2.5">
@@ -1036,6 +1075,9 @@ export function AdminPanel({
                           <p className="text-sm font-semibold text-[#2C081C] truncate">{sticker.title}</p>
                           <p className="text-xs text-[#7A6671] truncate mt-0.5 tabular-nums">
                             {categoryNameMap.get(sticker.categoryId) || 'Sem categoria'} · {sticker.copyCount} cópias
+                          </p>
+                          <p className="mt-1 text-xs font-medium text-[#4A0D2E] tabular-nums">
+                            {stickerFormat(sticker)} · {formatBytes(sticker.fileSize)}
                           </p>
                         </div>
 
@@ -1245,7 +1287,7 @@ export function AdminPanel({
                             </p>
                             <p className="text-xs text-[#6E5A65] mt-0.5">{cat.description}</p>
                             <p className="text-xs text-[#8A7580] mt-1 tabular-nums">
-                              {count} {count === 1 ? 'figurinha PNG' : 'figurinhas PNG'}
+                              {count} {count === 1 ? 'figurinha' : 'figurinhas'}
                             </p>
                           </div>
 
@@ -1492,20 +1534,19 @@ export function AdminPanel({
                 />
               </div>
 
-              <div className="pt-4 border-t border-[#4A0D2E]/8">
-                <label htmlFor="new-pass" className="block text-sm font-semibold text-[#4A0D2E] mb-1.5">
-                  Alterar senha do painel administrativo
-                </label>
-                <input
-                  id="new-pass"
-                  type="password"
-                  value={newAdminPassword}
-                  onChange={(e) => setNewAdminPassword(e.target.value)}
-                  placeholder="Deixe em branco para manter a senha atual"
-                  className="w-full h-11 px-3.5 rounded-xl border border-[#4A0D2E]/18 text-sm focus:outline-none focus:border-[#F9412E]"
-                />
-              </div>
 
+
+              <div className="space-y-3">
+                <label htmlFor="grid-tone" className="flex justify-between text-sm font-semibold">
+                  Tom da grade <output>{gridDarkness}%</output>
+                </label>
+                <div style={gridTone(gridDarkness)} className="bg-checker-light rounded-xl h-24 flex items-center justify-evenly text-2xl font-bold">
+                  <span className="text-white">Colaê</span><span className="text-black">Colaê</span>
+                </div>
+                <input id="grid-tone" className="w-full accent-[#F9412E]" type="range" min="0" max="100"
+                  value={gridDarkness} onChange={event => setGridDarkness(event.target.valueAsNumber)} />
+                <div className="flex justify-between text-xs"><span>Mais claro</span><span>Mais escuro</span></div>
+              </div>
               <button
                 type="submit"
                 disabled={savingSettings}

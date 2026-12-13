@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { defaultGridDarkness, gridTone } from '../utils/gridTone';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -20,7 +21,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import type { Category, ClientProduct, HomeBanner, Sticker } from '../types';
-import { copyStickerAsPng } from '../utils/stickerPng';
+import { copyStickerAsPng, getStickerPngBlob } from '../utils/stickerPng';
 import { BrandLogo } from './BrandLogo';
 import { StickerPreview } from './StickerPreview';
 
@@ -46,7 +47,6 @@ interface ClientCatalogProps {
 }
 
 type ClientTab = 'home' | 'categories' | 'newest' | 'favorites' | 'guide';
-type BackdropMode = 'dark' | 'checker' | 'light';
 
 interface ToastState {
   sticker: Sticker;
@@ -72,6 +72,7 @@ export function ClientCatalog({
   const [categories, setCategories] = useState<Category[]>([]);
   const [stickers, setStickers] = useState<Sticker[]>([]);
   const [homeBanner, setHomeBanner] = useState<HomeBanner>(DEFAULT_HOME_BANNER);
+  const [ownedOnly,setOwnedOnly]=useState(false);
   const [products, setProducts] = useState<ClientProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -79,9 +80,26 @@ export function ClientCatalog({
   const [activeTab, setActiveTab] = useState<ClientTab>('home');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [backdrop, setBackdrop] = useState<BackdropMode>('dark');
+  const [gridDarkness, setGridDarkness] = useState(defaultGridDarkness);
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [preview, setPreview] = useState<Sticker | null>(null);
+  const [copying, setCopying] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    if (!preview) return;
+    const modal = dialog.current!;
+    modal.showModal();
+    void getStickerPngBlob(preview).catch(() => undefined);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      modal.close();
+      document.body.style.overflow = overflow;
+    };
+  }, [preview]);
+
   const [toast, setToast] = useState<ToastState | null>(null);
   const [favorites, setFavorites] = useState<string[]>(() => {
     try {
@@ -102,6 +120,7 @@ export function ClientCatalog({
       .then((data) => {
         if (!active) return;
         setCategories(data.categories);
+        setGridDarkness(data.settings?.gridDarkness ?? defaultGridDarkness);
         setStickers(data.stickers);
         setHomeBanner(data.homeBanner || DEFAULT_HOME_BANNER);
         setProducts(Array.isArray(data.products) ? data.products : []);
@@ -118,6 +137,18 @@ export function ClientCatalog({
       active = false;
     };
   }, [clientEmail, adminToken]);
+
+  useEffect(()=>{
+    let active=true
+    const refresh=()=>api.getCatalog(clientEmail, adminToken || undefined).then(data=>{
+      if(active) {
+        setProducts(data.products || []);
+        setGridDarkness(data.settings?.gridDarkness ?? defaultGridDarkness);
+      }
+    }).catch(()=>{})
+    window.addEventListener('focus',refresh)
+    return ()=>{ active=false; window.removeEventListener('focus',refresh) }
+  },[clientEmail,adminToken]);
 
   useEffect(() => {
     if (!toast) return;
@@ -141,7 +172,16 @@ export function ClientCatalog({
 
   async function handleCopySticker(sticker: Sticker) {
     // Call copyStickerAsPng immediately inside click handler to preserve Safari gesture token
-    const result = await copyStickerAsPng(sticker);
+    if (copying) return;
+    setCopying(true);
+    const result = await copyStickerAsPng(sticker)
+      .catch(() => ({ status: 'fallback' as const }))
+      .finally(() => setCopying(false));
+    setPreview(current => current === sticker ? null : current);
+    if (result.status !== 'copied') {
+      setToast({ sticker, mode: 'fallback' });
+      return;
+    }
     setCopiedId(sticker.id);
     setToast({ sticker, mode: result.status });
 
@@ -203,7 +243,7 @@ export function ClientCatalog({
       if (timeDiff !== 0) return timeDiff;
       if (a.kind !== b.kind) return a.kind === 'upload' ? -1 : 1;
       return 0;
-    });
+    }).slice(0, 30);
   }, [stickers]);
 
   const displayedStickers = useMemo(() => {
@@ -243,12 +283,6 @@ export function ClientCatalog({
     stickersByCategory,
   ]);
 
-  const backdropSurfaceClass =
-    backdrop === 'dark'
-      ? 'bg-[#1D1219] border-[#4A0D2E]/20'
-      : backdrop === 'checker'
-        ? 'bg-checker-light border-[#4A0D2E]/12'
-        : 'bg-white border-[#4A0D2E]/12';
 
   const renderStickerGrid = (items: Sticker[], showCategoryMeta = false) => (
     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-5">
@@ -260,9 +294,13 @@ export function ClientCatalog({
             <div className="relative" onContextMenu={(e) => e.preventDefault()}>
               <button
                 type="button"
-                onClick={() => handleCopySticker(sticker)}
-                aria-label={`Copiar figurinha ${sticker.title}`}
-                className={`no-save-callout relative w-full aspect-square rounded-2xl border p-4 sm:p-5 flex items-center justify-center transition-all duration-150 cursor-pointer active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E] ${backdropSurfaceClass} ${
+                onClick={() => {
+                  setToast(null);
+                  setPreview(sticker);
+                }}
+                aria-haspopup="dialog"
+                aria-label={`Ampliar figurinha ${sticker.title}`}
+                className={`no-save-callout relative w-full aspect-square rounded-2xl border p-4 sm:p-5 flex items-center justify-center transition-all duration-150 cursor-pointer active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E] bg-checker-light border-black/10 ${
                   isCopied
                     ? 'ring-2 ring-[#F9412E] border-[#F9412E]'
                     : 'hover:border-[#F9412E]/55'
@@ -272,7 +310,7 @@ export function ClientCatalog({
                   <StickerPreview sticker={sticker} />
                 </div>
 
-                {/* Hover / Tap Copy Hint */}
+                {/* Preview hint */}
                 <span
                   className={`pointer-events-none absolute inset-x-3 bottom-3 py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all duration-150 ${
                     isCopied
@@ -287,8 +325,8 @@ export function ClientCatalog({
                     </>
                   ) : (
                     <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Clique para copiar</span>
+                      <Search className="w-3.5 h-3.5" />
+                      <span>Ampliar</span>
                     </>
                   )}
                 </span>
@@ -305,8 +343,6 @@ export function ClientCatalog({
                 className={`absolute top-2 right-2 w-9 h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E] ${
                   isFav
                     ? 'bg-[#F9412E] text-white'
-                    : backdrop === 'dark'
-                      ? 'bg-black/35 text-white/75 hover:bg-black/55 hover:text-white'
                       : 'bg-white/85 text-[#6E5A65] hover:bg-white hover:text-[#F9412E] border border-[#4A0D2E]/10'
                 }`}
               >
@@ -317,7 +353,7 @@ export function ClientCatalog({
             <div className="mt-2.5 px-1">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-sm font-medium text-[#2C081C] truncate">{sticker.title}</p>
-                <span className="text-xs text-[#8A7580] tabular-nums shrink-0">PNG</span>
+                <span className="text-xs text-[#8A7580] tabular-nums shrink-0">Copiar em PNG</span>
               </div>
               {showCategoryMeta && (
                 <p className="text-xs text-[#7A6671] truncate mt-0.5">
@@ -332,7 +368,7 @@ export function ClientCatalog({
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FCFBF9] text-[#2C081C]">
+    <div style={gridTone(gridDarkness)} className="min-h-screen flex flex-col bg-[#FCFBF9] text-[#2C081C]">
       {/* Strict 3-zone Top Bar Contract (compact on mobile; bottom tab bar handles mobile nav) */}
       <header className="sticky top-0 z-30 h-[52px] md:h-16 bg-[#FCFBF9]/95 backdrop-blur-md border-b border-[#4A0D2E]/8">
         <div className="max-w-7xl mx-auto h-full px-4 sm:px-8 flex items-center justify-between gap-4 sm:gap-8">
@@ -543,7 +579,7 @@ export function ClientCatalog({
                 <div className="flex items-end justify-between gap-4">
                   <div>
                     <h2 className="font-display font-bold text-xl sm:text-2xl text-[#4A0D2E]">
-                      Mais produtos
+                      <button onClick={()=>setOwnedOnly(false)} aria-pressed={!ownedOnly} className="mr-4 aria-pressed:underline">Loja</button><button onClick={()=>setOwnedOnly(true)} aria-pressed={ownedOnly} className="aria-pressed:underline">Meus produtos</button>
                     </h2>
                     <p className="text-xs sm:text-sm text-[#6E5A65] mt-0.5">
                       Toque em um produto para acessar ou garantir o seu.
@@ -552,7 +588,8 @@ export function ClientCatalog({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
-                  {products.map((product) => {
+                  {ownedOnly && !products.some(p=>p.unlocked) && <p>Suas compras aparecerão aqui.</p>}
+                  {products.filter(p=>!ownedOnly||p.unlocked).map((product) => {
                     const isUnlocked = product.unlocked;
                     const safeSalesHref = getSafeHref(product.salesUrl);
                     const safeAccessHref = getSafeHref(product.accessUrl);
@@ -619,7 +656,7 @@ export function ClientCatalog({
                           <div className="flex items-center justify-between text-xs font-semibold pt-2 border-t border-[#4A0D2E]/8">
                             {isUnlocked ? (
                               <span className="text-emerald-700 inline-flex items-center gap-1.5">
-                                <span>Acessar conteúdo</span>
+                                <span>Acessar e baixar</span>
                                 <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
                               </span>
                             ) : (
@@ -756,45 +793,20 @@ export function ClientCatalog({
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="relative flex-1 sm:flex-initial sm:w-56">
-                  <Search className="w-4 h-4 text-[#8E7784] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="search"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Buscar nas novidades..."
-                    className="w-full h-10 pl-10 pr-3 rounded-xl bg-white border border-[#4A0D2E]/14 text-sm text-[#2C081C] placeholder:text-[#9E8B95] focus:outline-none focus:border-[#F9412E]"
-                  />
-                </div>
+            </div>
 
-                <div
-                  role="group"
-                  aria-label="Fundo de visualização das figurinhas"
-                  className="inline-flex items-center p-1 rounded-xl bg-[#EFEAE4]"
-                >
-                  {(
-                    [
-                      { id: 'dark', label: 'Escuro' },
-                      { id: 'checker', label: 'Grade' },
-                      { id: 'light', label: 'Claro' },
-                    ] as const
-                  ).map((option) => (
-                    <button
-                      key={option.id}
-                      type="button"
-                      onClick={() => setBackdrop(option.id)}
-                      className={`px-3 py-1.5 min-h-[34px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        backdrop === option.id
-                          ? 'bg-white text-[#4A0D2E] shadow-xs'
-                          : 'text-[#6E5A65] hover:text-[#4A0D2E]'
-                      }`}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
+            <div className="sticky top-[52px] md:top-16 z-20 flex flex-col items-start gap-2 bg-[#FCFBF9] py-2">
+              <div className="relative w-full">
+                <Search className="w-4 h-4 text-[#8E7784] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar nas novidades..."
+                  className="w-full h-10 pl-10 pr-3 rounded-xl bg-white border border-[#4A0D2E]/14 text-sm text-[#2C081C] placeholder:text-[#9E8B95] focus:outline-none focus:border-[#F9412E]"
+                />
               </div>
+
             </div>
 
             {displayedStickers.length === 0 ? (
@@ -820,33 +832,10 @@ export function ClientCatalog({
                 </h1>
                 <p className="mt-1 text-sm text-[#6E5A65] tabular-nums">
                   {displayedStickers.length}{' '}
-                  {displayedStickers.length === 1 ? 'figurinha salva' : 'figurinhas salvas'} · Clique para copiar em PNG
+                  {displayedStickers.length === 1 ? 'figurinha salva' : 'figurinhas salvas'} · Toque para ampliar e copiar
                 </p>
               </div>
 
-              {/* Backdrop switcher */}
-              <div className="inline-flex items-center p-1 rounded-xl bg-[#EFEAE4] self-start">
-                {(
-                  [
-                    { id: 'dark', label: 'Escuro' },
-                    { id: 'checker', label: 'Grade' },
-                    { id: 'light', label: 'Claro' },
-                  ] as const
-                ).map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    onClick={() => setBackdrop(option.id)}
-                    className={`px-3.5 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      backdrop === option.id
-                        ? 'bg-white text-[#4A0D2E] shadow-xs'
-                        : 'text-[#6E5A65] hover:text-[#4A0D2E]'
-                    }`}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
             </div>
 
             {displayedStickers.length === 0 ? (
@@ -900,51 +889,25 @@ export function ClientCatalog({
                       {displayedStickers.length}{' '}
                       {displayedStickers.length === 1 ? 'figurinha' : 'figurinhas'}
                     </span>{' '}
-                    · Clique em qualquer uma para copiar
+                    · Toque para ampliar e copiar
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="relative flex-1 sm:flex-initial sm:w-56">
-                    <Search className="w-4 h-4 text-[#8E7784] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="search"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Buscar nesta categoria..."
-                      className="w-full h-10 pl-10 pr-3 rounded-xl bg-white border border-[#4A0D2E]/14 text-sm text-[#2C081C] placeholder:text-[#9E8B95] focus:outline-none focus:border-[#F9412E]"
-                    />
-                  </div>
-
-                  {/* Preview backdrop selector (Escuro / Grade / Claro) */}
-                  <div
-                    role="group"
-                    aria-label="Fundo de visualização das figurinhas"
-                    className="inline-flex items-center p-1 rounded-xl bg-[#EFEAE4]"
-                  >
-                    {(
-                      [
-                        { id: 'dark', label: 'Escuro' },
-                        { id: 'checker', label: 'Grade' },
-                        { id: 'light', label: 'Claro' },
-                      ] as const
-                    ).map((option) => (
-                      <button
-                        key={option.id}
-                        type="button"
-                        onClick={() => setBackdrop(option.id)}
-                        className={`px-3 py-1.5 min-h-[34px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                          backdrop === option.id
-                            ? 'bg-white text-[#4A0D2E] shadow-xs'
-                            : 'text-[#6E5A65] hover:text-[#4A0D2E]'
-                        }`}
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
               </div>
+            </div>
+
+            <div className="sticky top-[52px] md:top-16 z-20 flex flex-col items-start gap-2 bg-[#FCFBF9] py-2">
+              <div className="relative w-full">
+                <Search className="w-4 h-4 text-[#8E7784] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar nesta categoria..."
+                  className="w-full h-10 pl-10 pr-3 rounded-xl bg-white border border-[#4A0D2E]/14 text-sm text-[#2C081C] placeholder:text-[#9E8B95] focus:outline-none focus:border-[#F9412E]"
+                />
+              </div>
+
             </div>
 
             {displayedStickers.length === 0 ? (
@@ -976,7 +939,7 @@ export function ClientCatalog({
                   Escolha uma categoria
                 </h1>
                 <p className="mt-1.5 text-sm sm:text-base text-[#6E5A65]">
-                  Abra a pasta desejada e clique na figurinha para copiar o PNG direto para seus Stories.
+                  Abra a pasta desejada e toque na figurinha para ampliar e copiar o PNG direto para seus Stories.
                 </p>
               </div>
 
@@ -1072,7 +1035,7 @@ export function ClientCatalog({
                   <h2 className="font-display font-bold text-xl text-[#4A0D2E]">
                     Figurinhas encontradas ({displayedStickers.length})
                   </h2>
-                  <span className="text-xs text-[#6E5A65]">Clique para copiar em PNG</span>
+                  <span className="text-xs text-[#6E5A65]">Toque para ampliar e copiar</span>
                 </div>
                 {renderStickerGrid(displayedStickers)}
               </section>
@@ -1080,6 +1043,41 @@ export function ClientCatalog({
           </div>
         )}
       </main>
+
+      {preview && (
+        <dialog
+          ref={dialog}
+          aria-labelledby="preview-title"
+          onCancel={() => setPreview(null)}
+          onClick={event => {
+            if (event.target === event.currentTarget) setPreview(null);
+          }}
+          className="m-auto w-[min(94vw,36rem)] max-w-none max-h-[94dvh] rounded-3xl bg-white text-[#4A0D2E] shadow-2xl backdrop:bg-black/60"
+        >
+          <div className="p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <h2 id="preview-title" className="font-display font-bold text-lg truncate">{preview.title}</h2>
+              <button type="button" aria-label="Fechar prévia" onClick={() => setPreview(null)}
+                className="grid size-10 shrink-0 place-items-center rounded-full bg-[#EFEAE4] cursor-pointer">
+                <X size={20} />
+              </button>
+            </div>
+            <div className="rounded-2xl bg-checker-light">
+              <div className="h-[min(55dvh,82vw,32rem)] p-3">
+                {preview.kind === 'upload' && preview.imageUrl ? (
+                  <img src={preview.imageUrl} alt={preview.title} draggable={false} className="w-full h-full object-contain" />
+                ) : <StickerPreview sticker={preview} />}
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <button type="button" disabled={copying} onClick={() => handleCopySticker(preview)}
+                className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#F9412E] text-white font-bold h-12 cursor-pointer disabled:opacity-60">
+                <Copy size={18} /> {copying ? 'Copiando…' : 'Copiar PNG'}
+              </button>
+            </div>
+          </div>
+        </dialog>
+      )}
 
       {/* Non-intrusive copy confirmation toast (positioned above mobile bottom nav; copy-only, no download) */}
       {toast && (

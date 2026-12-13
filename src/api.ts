@@ -25,7 +25,30 @@ export interface PublicSettingsResponse {
   stickerCount: number;
 }
 
+export interface ConversionOptions {
+  quality: number;
+  height: number;
+  width?: number;
+}
+
+function stickerForm(files: File[], options: ConversionOptions) {
+  const form = new FormData();
+  form.append('quality', String(options.quality));
+  form.append('height', String(options.height));
+  if (options.width !== undefined) form.append('width', String(options.width));
+  for (const file of files) form.append('files', file);
+  return form;
+}
+
 export const api = {
+  estimateStickers(token: string, files: File[], options: ConversionOptions, signal: AbortSignal) {
+    return requestJson<{sizes: {bytes: number; width: number; height: number}[]}>('/api/admin/stickers/estimate', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token },
+      body: stickerForm(files, options),
+      signal,
+    });
+  },
   getPublicSettings(): Promise<PublicSettingsResponse> {
     return requestJson('/api/public/settings');
   },
@@ -51,11 +74,11 @@ export const api = {
     });
   },
 
-  adminLogin(password: string): Promise<{ ok: boolean; token: string }> {
+  adminLogin(email:string,password: string): Promise<{ ok: boolean; token: string }> {
     return requestJson('/api/admin/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({ email,password }),
     });
   },
 
@@ -116,15 +139,11 @@ export const api = {
     categoryId: string,
     files: File[],
     titles: string[],
-    recommendedBackdrop: 'dark' | 'light',
+    options: ConversionOptions,
   ): Promise<{ created: Sticker[]; rejected: string[] }> {
-    const form = new FormData();
+    const form = stickerForm(files, options);
     form.append('categoryId', categoryId);
-    form.append('recommendedBackdrop', recommendedBackdrop);
     form.append('titles', JSON.stringify(titles));
-    for (const file of files) {
-      form.append('files', file);
-    }
     return requestJson('/api/admin/stickers', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
@@ -188,7 +207,7 @@ export const api = {
 
   updateSettings(
     token: string,
-    payload: { accessMode?: 'open' | 'restricted'; welcomeMessage?: string; newPassword?: string },
+    payload: { gridDarkness?: number; accessMode?: 'open' | 'restricted'; welcomeMessage?: string; newPassword?: string },
   ): Promise<{ ok: boolean; settings: AppSettings }> {
     return requestJson('/api/admin/settings', {
       method: 'PATCH',

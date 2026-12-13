@@ -716,31 +716,45 @@ export async function renderPresetToPngBlob(presetKey: string): Promise<Blob> {
   }
 }
 
-export async function getStickerPngBlob(sticker: Sticker): Promise<Blob> {
-  if (sticker.kind === 'preset' && sticker.presetKey) {
-    return renderPresetToPngBlob(sticker.presetKey);
+// Share the conversion in progress with the clipboard, retaining only the last preview.
+let prepared: {url: string; promise: Promise<Blob>} | undefined;
+
+async function prepareUpload(url: string): Promise<Blob> {
+  const response = await fetch(url, {cache: 'force-cache'});
+  if (!response.ok) throw new Error('Falha ao carregar figurinha');
+  const original = await response.blob();
+  if (original.type === 'image/png') return original;
+
+  const image = new Image();
+  image.src = URL.createObjectURL(original);
+  const canvas = document.createElement('canvas');
+  try {
+    await image.decode();
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas indisponível');
+    ctx.drawImage(image, 0, 0);
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Falha ao converter para PNG')), 'image/png');
+    });
+  } finally {
+    URL.revokeObjectURL(image.src);
+    canvas.width = canvas.height = 0;
   }
+}
 
-  const cacheKey = sticker.imageUrl || sticker.id;
-  const cached = pngBlobCache.get(cacheKey);
-  if (cached) return cached;
-
-  if (!sticker.imageUrl) {
-    throw new Error('URL da figurinha ausente');
-  }
-
-  const res = await fetch(sticker.imageUrl, { cache: 'force-cache' });
-  if (!res.ok) throw new Error('Falha ao carregar imagem PNG');
-  const rawBlob = await res.blob();
-
-  // Guarantee strict image/png MIME type for clipboard compatibility
-  const pngBlob =
-    rawBlob.type === 'image/png'
-      ? rawBlob
-      : new Blob([await rawBlob.arrayBuffer()], { type: 'image/png' });
-
-  pngBlobCache.set(cacheKey, pngBlob);
-  return pngBlob;
+export function getStickerPngBlob(sticker: Sticker): Promise<Blob> {
+  if (sticker.kind === 'preset' && sticker.presetKey) return renderPresetToPngBlob(sticker.presetKey);
+  const url = sticker.imageUrl;
+  if (!url) return Promise.reject(new Error('URL da figurinha ausente'));
+  if (prepared?.url === url) return prepared.promise;
+  const promise = prepareUpload(url);
+  prepared = {url, promise};
+  promise.catch(() => {
+    if (prepared?.promise === promise) prepared = undefined;
+  });
+  return promise;
 }
 
 export async function getStickerObjectUrl(sticker: Sticker): Promise<string> {

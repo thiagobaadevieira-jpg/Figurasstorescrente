@@ -1,0 +1,122 @@
+import postgres from 'postgres'
+import dotenv from 'dotenv'
+import fs from 'node:fs'
+import type { DatabaseSchema } from './server'
+
+dotenv.config({path:'.env.colae',quiet:true})
+const host='aws-0-sa-east-1.pooler.supabase.com'
+const password=process.env.COLAE_PASSWORD
+if(!password) throw Error('COLAE_PASSWORD ausente')
+const sql=postgres({host, port:6543, user:'colae_app.gahyugxpiquwjldfyail',password,
+  database:'postgres', ssl:{ca:fs.readFileSync('supabase-ca.crt','utf8'),servername:host},
+  prepare:false,max:4,connect_timeout:8,idle_timeout:20})
+const authUrl='https://gahyugxpiquwjldfyail.supabase.co/auth/v1'
+export async function authenticate(email:string,password:string){
+  const response=await fetch(authUrl+'/token?grant_type=password',{
+    method:'POST',headers:{apikey:'sb_publishable_VrrAq99zIneXjqqmJS1grw_oNJl_CZB','Content-Type':'application/json'},
+    body:JSON.stringify({email,password}),signal:AbortSignal.timeout(10000)})
+  if(!response.ok) return false
+  const {user,access_token,expires_in}=await response.json()
+  const roles=await sql`select user_id from colae.admin_roles where user_id=${user.id}`
+  return roles.length===1 ? {jwt:access_token as string,expires:Date.now()+expires_in*1000} : false
+}
+
+type Order={id:string,product:string,email:string,active:boolean}
+let revision='0'
+export async function readStore():Promise<DatabaseSchema>{
+  const [row]=await sql`select revision,data as settings,
+    (select data from colae.banners where id='home') as banner,
+    (select jsonb_agg(data order by (data->>'order')::int) from colae.categories c
+      where (c.id,c.data->>'name') not in (
+        ('cat-bom-dia','Bom Dia & Rotina'),('cat-engajamento','Engajamento & CTA'),
+        ('cat-vendas','Vendas & Agenda'),('cat-estetica','Estética & Mood'),('cat-fds','Fim de Semana'))
+      or exists(select 1 from colae.stickers s where s.category_id=c.id and s.data->>'kind'='upload')) as categories,
+    (select jsonb_agg(data order by data->>'createdAt' desc) from colae.clients where id <> 'cli-demo-1' or email <> 'cliente@colae.com.br') as clients,
+    (select jsonb_agg(s.data || jsonb_build_object('copyCount',coalesce(t.copies,0)) order by s.data->>'createdAt' desc,s.id)
+     from colae.stickers s left join colae.sticker_stats t using(id)
+     where not (s.data->>'kind'='preset' and s.id ~ '^stk-(0[1-9]|1[0-9]|20)$')) as stickers,
+    (select jsonb_agg(p.data || jsonb_build_object('accessUrl',d.url,'webhookSecret',w.secret,
+       'unlockedEmails',coalesce((select jsonb_agg(c.email) from colae.product_access a join colae.clients c on a.client_id=c.id where a.product_id=p.id),'[]'::jsonb)) order by (p.data->>'order')::int)
+     from colae.products p join colae.product_deliveries d using(id) join colae.webhook_secrets w using(id)) as products,
+    (select jsonb_agg(data order by received_at desc) from (select * from colae.webhook_events order by received_at desc limit 30) recent) as logs
+    from colae.app_settings where id='main'`
+  if(!row) throw Error('Configuração do Colaê ausente no Supabase')
+  revision=String(row.revision)
+  return {settings:row.settings,homeBanner:row.banner,categories:row.categories??[],clients:row.clients??[],
+    stickers:row.stickers??[],products:row.products??[],webhookLogs:row.logs??[]}
+}
+
+export async function orderState(product:string,id:string,email:string,active:boolean){
+  const rows=await sql`select transaction_id,email,active from colae.purchases where product_id=${product}
+    and (transaction_id=${id} or (email=${email} and active))`
+  const previous=rows.find(r=>r.transaction_id===id)
+  if(previous && (previous.email!==email || previous.active===active || !previous.active)) return null
+  return {order:{product,id,email,active},keep:rows.some(r=>r.transaction_id!==id)}
+}
+
+export async function persist(before:DatabaseSchema,after:DatabaseSchema,order?:Order){
+  const next=await sql.begin(async tx=>{
+    const [updated]=await tx`update colae.app_settings set data=${tx.json(after.settings)},revision=revision+1
+      where id='main' and revision=${revision} returning revision`
+    if(!updated) throw Error('Concurrent update')
+    if(JSON.stringify(before?.homeBanner)!==JSON.stringify(after.homeBanner))
+      await tx`insert into colae.banners values ('home',${tx.json({...after.homeBanner})}) on conflict(id) do update set data=excluded.data`
+    for(const name of ['categories','clients','stickers','products','webhookLogs'] as const){
+      const original=new Map<string,string>()
+      for(const item of before?.[name]??[]) original.set(item.id,JSON.stringify(item))
+      const table=tx('colae.'+(name==='webhookLogs'?'webhook_events':name))
+      for(const item of after[name]){
+        if(original.get(item.id)===JSON.stringify(item)) continue
+        const data={...item} as Record<string,any>
+        const {id,copyCount,accessUrl,webhookSecret,unlockedEmails}=data
+        for(const key of ['copyCount','accessUrl','webhookSecret','unlockedEmails']) delete data[key]
+        await tx`insert into ${table}(id,data) values (${id},${tx.json(data)}) on conflict(id) do update set data=excluded.data`
+        if(name==='stickers') await tx`insert into colae.sticker_stats values(${id},${copyCount}) on conflict(id) do update set copies=excluded.copies`
+        if(name==='products'){
+          await tx`insert into colae.product_deliveries values(${id},${accessUrl}) on conflict(id) do update set url=excluded.url`
+          await tx`insert into colae.webhook_secrets values(${id},${webhookSecret}) on conflict(id) do update set secret=excluded.secret`
+          await tx`delete from colae.product_access where product_id=${id} and client_id not in
+            (select id from colae.clients where email=any(select jsonb_array_elements_text(${tx.json(unlockedEmails)}::jsonb)))`
+          await tx`insert into colae.product_access select ${id},id from colae.clients where email=any(select jsonb_array_elements_text(${tx.json(unlockedEmails)}::jsonb)) on conflict do nothing`
+        }
+      }
+    }
+    for(const name of ['stickers','products','clients','categories'] as const){
+      const ids=new Set(after[name].map(x=>x.id))
+      const removed=(before?.[name]??[]).map(x=>x.id).filter(id=>!ids.has(id))
+      if(removed.length) await tx`delete from ${tx('colae.'+name)} where id in ${tx(removed)}`
+    }
+    if(order) await tx`insert into colae.purchases(product_id,transaction_id,email,active)
+      values(${order.product},${order.id},${order.email},${order.active})
+      on conflict(product_id,transaction_id) do update set active=excluded.active,updated_at=now()`
+    return String(updated.revision)
+  })
+  revision=String(next)
+}
+
+const storage='https://gahyugxpiquwjldfyail.supabase.co/storage/v1'
+export async function syncMedia(jwt:string,before:DatabaseSchema|undefined,after:DatabaseSchema){
+  const headers={apikey:'sb_publishable_VrrAq99zIneXjqqmJS1grw_oNJl_CZB',Authorization:'Bearer '+jwt}
+  const files=(db?:DatabaseSchema)=>new Set(db?[db.homeBanner.filename,...db.products.map(p=>p.coverFilename),...db.stickers.map(s=>s.filename)].filter((v):v is string=>!!v && /^[\w-]+\.(png|jpg|jpeg|webp|avif)$/i.test(v)):[])
+  const old=files(before)
+  const added=[...files(after)].filter(file=>!old.has(file))
+  if(!added.length && before) return
+  const info=await fetch(storage+'/bucket/colae-media',{headers,signal:AbortSignal.timeout(8000)})
+  if(!info.ok){
+    const create=await fetch(storage+'/bucket',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({id:'colae-media',name:'colae-media',public:false}),signal:AbortSignal.timeout(8000)})
+    if(!create.ok && create.status!==409) throw Error('Storage bucket')
+  }
+  for(const file of added){
+    const path='data/uploads/'+file
+    const object=storage+'/object/colae-media/'+file
+    if(!before && fs.existsSync(path)) continue
+    if(!before){
+      const download=await fetch(storage+'/object/authenticated/colae-media/'+file,{headers,signal:AbortSignal.timeout(15000)})
+      if(download.ok) fs.writeFileSync(path,Buffer.from(await download.arrayBuffer()))
+      continue
+    }
+    const type=file.endsWith('.avif')?'image/avif':file.endsWith('.png')?'image/png':file.endsWith('.webp')?'image/webp':'image/jpeg'
+    const upload=await fetch(object,{method:'POST',headers:{...headers,'Content-Type':type},body:fs.readFileSync(path),signal:AbortSignal.timeout(30000)})
+    if(!upload.ok) throw Error('Storage upload')
+  }
+}

@@ -615,7 +615,7 @@ export function AdminHomeProducts({
                     className="w-full h-10 px-3 rounded-xl border border-[#4A0D2E]/18 bg-white text-sm focus:outline-none focus:border-[#F9412E]"
                   >
                     <option value="link">Abrir um link de acesso (Drive, Notion, site)</option>
-                    <option value="category">Abrir uma categoria de figurinhas</option>
+
                   </select>
                 </div>
 
@@ -625,7 +625,7 @@ export function AdminHomeProducts({
                       Link do conteúdo liberado
                     </label>
                     <input
-                      id="prod-access-url"
+                      id="prod-access-url" required
                       type="url"
                       value={accessUrl}
                       onChange={(e) => setAccessUrl(e.target.value)}
@@ -763,12 +763,12 @@ export function AdminHomeProducts({
                           className="h-10 px-3 rounded-xl border border-[#4A0D2E]/18 bg-white text-sm"
                         >
                           <option value="link">Link externo liberado</option>
-                          <option value="category">Categoria de figurinhas</option>
+
                         </select>
                         {editAccessType === 'link' ? (
                           <input
                             type="url"
-                            value={editAccessUrl}
+                            required value={editAccessUrl}
                             onChange={(e) => setEditAccessUrl(e.target.value)}
                             placeholder="Link do conteúdo liberado"
                             className="h-10 px-3 rounded-xl border border-[#4A0D2E]/18 text-sm"
@@ -967,7 +967,7 @@ export function AdminHomeProducts({
                         </div>
 
                         <p className="text-[11px] text-[#7A6671] leading-relaxed">
-                          Compatível com Kiwify, Hotmart, Cakto, Kirvano, Eduzz e payloads JSON com o campo <code className="font-mono text-[#4A0D2E]">email</code> (ou <code className="font-mono text-[#4A0D2E]">customer.email</code>). Aprovações liberam automaticamente; reembolsos/cancelamentos revogam o acesso.
+                          Envie o e-mail, o status e o identificador da compra (transaction_id, order_id ou data.purchase.transaction).
                         </p>
 
                         {/* Local Webhook Simulator */}

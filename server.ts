@@ -1,4 +1,5 @@
-import bcrypt from 'bcryptjs';
+import {syncMedia,authenticate, persist, readStore, orderState} from './store';
+import sharp from 'sharp';
 import crypto from 'crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'fs';
@@ -13,7 +14,6 @@ const __dirname = path.dirname(__filename);
 
 const DATA_DIR = path.resolve(__dirname, 'data');
 const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
-const DB_PATH = path.join(DATA_DIR, 'db.json');
 
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
@@ -87,10 +87,11 @@ interface WebhookLogRecord {
   createdAt: string;
 }
 
-interface DatabaseSchema {
-  adminPasswordHash: string;
+export interface DatabaseSchema {
+
   settings: {
     accessMode: 'open' | 'restricted';
+    gridDarkness?: number;
     welcomeMessage: string;
   };
   homeBanner: HomeBannerRecord;
@@ -100,8 +101,6 @@ interface DatabaseSchema {
   products: ProductRecord[];
   webhookLogs: WebhookLogRecord[];
 }
-
-const DEFAULT_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'colae2026';
 
 function slugify(value: string): string {
   return value
@@ -117,188 +116,82 @@ function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
 }
 
-function createInitialDb(): DatabaseSchema {
-  const now = new Date().toISOString();
-  const categories: CategoryRecord[] = [
-    {
-      id: 'cat-bom-dia',
-      name: 'Bom Dia & Rotina',
-      slug: 'bom-dia-rotina',
-      description: 'Saudações leves, café, checklist e clima de começo do dia.',
-      order: 1,
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: 'cat-engajamento',
-      name: 'Engajamento & CTA',
-      slug: 'engajamento-cta',
-      description: 'Chamadas para ação, setas, respostas e interação nos Stories.',
-      order: 2,
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: 'cat-vendas',
-      name: 'Vendas & Agenda',
-      slug: 'vendas-agenda',
-      description: 'Avisos de novidade, agenda aberta, promoções e vagas.',
-      order: 3,
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: 'cat-estetica',
-      name: 'Estética & Mood',
-      slug: 'estetica-mood',
-      description: 'Tipografia minimalista, selos editoriais e detalhes limpos.',
-      order: 4,
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: 'cat-fds',
-      name: 'Fim de Semana',
-      slug: 'fim-de-semana',
-      description: 'Clima de sexta, descanso, passeios e celebrações.',
-      order: 5,
-      createdAt: now,
-      updatedAt: now,
-    },
-  ];
+let db: DatabaseSchema
+let committed: DatabaseSchema
+let queue = Promise.resolve()
+let pendingOrder: Parameters<typeof persist>[2]
+let dirty = false
+let obsoleteFiles: string[] = []
+function saveDb(_data:DatabaseSchema) { dirty=true }
 
-  const stickers: StickerRecord[] = [
-    // Bom Dia & Rotina
-    { id: 'stk-01', categoryId: 'cat-bom-dia', title: 'Bom dia!', kind: 'preset', presetKey: 'bom-dia-script', copyCount: 42, recommendedBackdrop: 'dark', createdAt: now },
-    { id: 'stk-02', categoryId: 'cat-bom-dia', title: 'Café primeiro', kind: 'preset', presetKey: 'cafe-primeiro', copyCount: 31, recommendedBackdrop: 'dark', createdAt: now },
-    { id: 'stk-03', categoryId: 'cat-bom-dia', title: 'Rotina de hoje', kind: 'preset', presetKey: 'rotina-hoje', copyCount: 19, recommendedBackdrop: 'light', createdAt: now },
-    { id: 'stk-04', categoryId: 'cat-bom-dia', title: 'Check-in feito', kind: 'preset', presetKey: 'checkin-feito', copyCount: 24, recommendedBackdrop: 'dark', createdAt: now },
-
-    // Engajamento & CTA
-    { id: 'stk-05', categoryId: 'cat-engajamento', title: 'Link aqui ↓', kind: 'preset', presetKey: 'link-aqui', copyCount: 68, recommendedBackdrop: 'dark', createdAt: now },
-    { id: 'stk-06', categoryId: 'cat-engajamento', title: 'Me conta!', kind: 'preset', presetKey: 'me-conta', copyCount: 29, recommendedBackdrop: 'light', createdAt: now },
-    { id: 'stk-07', categoryId: 'cat-engajamento', title: 'Vem ver', kind: 'preset', presetKey: 'vem-ver', copyCount: 35, recommendedBackdrop: 'dark', createdAt: now },
-    { id: 'stk-08', categoryId: 'cat-engajamento', title: 'Salva esse post', kind: 'preset', presetKey: 'salva-esse', copyCount: 27, recommendedBackdrop: 'dark', createdAt: now },
-
-    // Vendas & Agenda
-    { id: 'stk-09', categoryId: 'cat-vendas', title: 'Novidade!', kind: 'preset', presetKey: 'novidade-badge', copyCount: 53, recommendedBackdrop: 'light', createdAt: now },
-    { id: 'stk-10', categoryId: 'cat-vendas', title: 'Agenda aberta', kind: 'preset', presetKey: 'agenda-aberta', copyCount: 44, recommendedBackdrop: 'dark', createdAt: now },
-    { id: 'stk-11', categoryId: 'cat-vendas', title: 'Últimas vagas', kind: 'preset', presetKey: 'ultimas-vagas', copyCount: 38, recommendedBackdrop: 'light', createdAt: now },
-    { id: 'stk-12', categoryId: 'cat-vendas', title: 'Oferta do dia', kind: 'preset', presetKey: 'oferta-dia', copyCount: 22, recommendedBackdrop: 'dark', createdAt: now },
-
-    // Estética & Mood
-    { id: 'stk-13', categoryId: 'cat-estetica', title: 'Mood de hoje', kind: 'preset', presetKey: 'mood-hoje', copyCount: 33, recommendedBackdrop: 'dark', createdAt: now },
-    { id: 'stk-14', categoryId: 'cat-estetica', title: 'Bastidores', kind: 'preset', presetKey: 'bastidores-fita', copyCount: 47, recommendedBackdrop: 'light', createdAt: now },
-    { id: 'stk-15', categoryId: 'cat-estetica', title: 'Nota 10/10', kind: 'preset', presetKey: 'nota-dez', copyCount: 26, recommendedBackdrop: 'dark', createdAt: now },
-    { id: 'stk-16', categoryId: 'cat-estetica', title: 'Gratidão', kind: 'preset', presetKey: 'gratidao-serif', copyCount: 41, recommendedBackdrop: 'dark', createdAt: now },
-
-    // Fim de Semana
-    { id: 'stk-17', categoryId: 'cat-fds', title: 'Sextou!', kind: 'preset', presetKey: 'sextou-coral', copyCount: 59, recommendedBackdrop: 'light', createdAt: now },
-    { id: 'stk-18', categoryId: 'cat-fds', title: 'Modo off-line', kind: 'preset', presetKey: 'modo-offline', copyCount: 21, recommendedBackdrop: 'dark', createdAt: now },
-    { id: 'stk-19', categoryId: 'cat-fds', title: 'Look do dia', kind: 'preset', presetKey: 'look-dia', copyCount: 34, recommendedBackdrop: 'dark', createdAt: now },
-    { id: 'stk-20', categoryId: 'cat-fds', title: 'Amei demais', kind: 'preset', presetKey: 'amei-demais', copyCount: 28, recommendedBackdrop: 'light', createdAt: now },
-  ];
-
-  const clients: ClientRecord[] = [
-    {
-      id: 'cli-demo-1',
-      email: 'cliente@colae.com.br',
-      authorized: true,
-      accessCount: 3,
-      lastAccessAt: now,
-      createdAt: now,
-    },
-  ];
-
-function createDefaultHomeBanner(): HomeBannerRecord {
-  return {
-    imageUrl: null,
-    filename: null,
-    title: 'Figurinhas para Stories',
-    subtitle: 'Copie figurinhas em PNG transparente em um clique e cole direto nos seus Stories.',
-    ctaLabel: 'Abrir figurinhas',
-  };
-}
-
-  return {
-    adminPasswordHash: bcrypt.hashSync(DEFAULT_ADMIN_PASSWORD, 10),
-    settings: {
-      accessMode: 'open',
-      welcomeMessage: 'Toque em qualquer figurinha para copiar em PNG transparente e colar direto nos seus Stories.',
-    },
-    homeBanner: createDefaultHomeBanner(),
-    categories,
-    stickers,
-    clients,
-    products: [],
-    webhookLogs: [],
-  };
-}
-
-function loadDb(): DatabaseSchema {
-  if (!fs.existsSync(DB_PATH)) {
-    const initial = createInitialDb();
-    saveDb(initial);
-    return initial;
-  }
-  try {
-    const raw = fs.readFileSync(DB_PATH, 'utf-8');
-    const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
-    const hydrated: DatabaseSchema = {
-      adminPasswordHash:
-        typeof parsed.adminPasswordHash === 'string' && parsed.adminPasswordHash
-          ? parsed.adminPasswordHash
-          : bcrypt.hashSync(DEFAULT_ADMIN_PASSWORD, 10),
-      settings: parsed.settings ?? {
-        accessMode: 'open',
-        welcomeMessage: 'Toque em qualquer figurinha para copiar em PNG transparente e colar direto nos seus Stories.',
-      },
-      homeBanner: parsed.homeBanner
-        ? {
-            imageUrl: parsed.homeBanner.imageUrl ?? null,
-            filename: parsed.homeBanner.filename ?? null,
-            title: parsed.homeBanner.title || 'Figurinhas para Stories',
-            subtitle:
-              parsed.homeBanner.subtitle ||
-              'Copie figurinhas em PNG transparente em um clique e cole direto nos seus Stories.',
-            ctaLabel: parsed.homeBanner.ctaLabel || 'Abrir figurinhas',
+// One writer per local server. A revision check protects against a second server.
+function writes(req:Request,res:Response,next:NextFunction){
+  res.setHeader('Cache-Control','private, no-store')
+  if(req.path==='/admin/stickers/estimate' || req.path==='/admin/login' || req.path==='/admin/logout') return next()
+  queue=queue.then(async ()=>{
+    if(res.destroyed) return
+    try {
+      committed=db=await readStore()
+    } catch {
+      res.status(503).json({error:'Não foi possível consultar o Supabase. Tente de novo.'})
+      return
+    }
+    if(req.method==='GET' || req.method==='HEAD') return next()
+    return new Promise<void>(resolve=>{
+    if(res.destroyed) return resolve()
+    dirty=false
+    pendingOrder=undefined
+    obsoleteFiles=[]
+    const send=res.json.bind(res)
+    let responding=false
+    res.once('close',()=>{
+      if(!responding) {
+        db=structuredClone(committed)
+        resolve()
+      }
+    })
+    res.json=(body)=>{
+      responding=true
+      const snapshot=db
+      db=committed
+      async function finish(){
+        try{
+          if(dirty && res.statusCode<400){
+            if(req.file || req.files){
+              const session=adminSessions.get(getBearerToken(req)||'')
+              if(!session) throw Error('Sessão expirada')
+              await syncMedia(session.jwt,committed,snapshot)
+            }
+            await persist(committed,snapshot,pendingOrder)
+            committed=snapshot
+            for(const file of obsoleteFiles) fs.rm(file,{force:true},()=>{})
           }
-        : {
-            imageUrl: null,
-            filename: null,
-            title: 'Figurinhas para Stories',
-            subtitle: 'Copie figurinhas em PNG transparente em um clique e cole direto nos seus Stories.',
-            ctaLabel: 'Abrir figurinhas',
-          },
-      categories: Array.isArray(parsed.categories) ? parsed.categories : [],
-      stickers: Array.isArray(parsed.stickers) ? parsed.stickers : [],
-      clients: Array.isArray(parsed.clients) ? parsed.clients : [],
-      products: Array.isArray(parsed.products) ? parsed.products : [],
-      webhookLogs: Array.isArray(parsed.webhookLogs) ? parsed.webhookLogs : [],
-    };
-    return hydrated;
-  } catch {
-    const fallback = createInitialDb();
-    saveDb(fallback);
-    return fallback;
-  }
+          send(body)
+        }catch(error){
+          console.error('Falha ao salvar', (error as any).code)
+          try{ committed=await readStore() }catch{}
+          res.status(503)
+          send({error:'Não foi possível confirmar a gravação. Tente novamente.'})
+        }finally{
+          db=committed
+          resolve()
+        }
+      }
+      void finish()
+      return res
+    }
+    db=structuredClone(committed)
+    next()
+    })
+  })
 }
-
-function saveDb(data: DatabaseSchema): void {
-  const tempPath = `${DB_PATH}.tmp`;
-  fs.writeFileSync(tempPath, JSON.stringify(data, null, 2), 'utf-8');
-  fs.renameSync(tempPath, DB_PATH);
-}
-
-let db = loadDb();
-
 // In-memory admin session tokens (token -> expiresAt)
-const adminSessions = new Map<string, number>();
-const SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
+const adminSessions = new Map<string, {jwt:string,expires:number}>();
 
-function createAdminToken(): string {
+
+function createAdminToken(session:{jwt:string,expires:number}): string {
   const token = crypto.randomBytes(32).toString('hex');
-  adminSessions.set(token, Date.now() + SESSION_TTL_MS);
+  adminSessions.set(token,session);
   return token;
 }
 
@@ -306,7 +199,7 @@ function isValidAdminToken(token: string | undefined): boolean {
   if (!token) return false;
   const expiresAt = adminSessions.get(token);
   if (!expiresAt) return false;
-  if (Date.now() > expiresAt) {
+  if (Date.now() > expiresAt.expires) {
     adminSessions.delete(token);
     return false;
   }
@@ -366,7 +259,7 @@ function removeUploadFile(filename?: string | null): void {
   const resolved = path.resolve(UPLOADS_DIR, safeBase);
   if (!resolved.startsWith(UPLOADS_DIR + path.sep)) return;
   if (fs.existsSync(resolved)) {
-    fs.unlinkSync(resolved);
+    obsoleteFiles.push(resolved);
   }
 }
 
@@ -452,8 +345,7 @@ function resolveWebhookAction(body: Record<string, unknown>): {
   const sourceEvent = rawParts[0] || 'purchase_approved';
 
   if (!combined) {
-    // Minimal payload like { "email": "cliente@exemplo.com" } defaults to granting access
-    return { action: 'grant', sourceEvent: 'purchase_approved' };
+    return { action:'ignore',sourceEvent:'unknown' };
   }
 
   const revokeKeywords = [
@@ -491,7 +383,7 @@ function resolveWebhookAction(body: Record<string, unknown>): {
     'succeeded',
     'pix_paid',
   ];
-  if (grantKeywords.some((kw) => combined.includes(kw))) {
+  if (rawParts.some(value=>grantKeywords.includes(value.toLowerCase())) && !/pending|unpaid|incomplete|not_paid|waiting|failed/.test(combined)) {
     return { action: 'grant', sourceEvent };
   }
 
@@ -513,9 +405,7 @@ function applyProductAccessChange(
     }
     // Also ensure buyer email is registered & authorized to sign in
     const existingClient = db.clients.find((c) => c.email.toLowerCase() === normalized);
-    if (existingClient) {
-      existingClient.authorized = true;
-    } else {
+    if (!existingClient) {
       db.clients.unshift({
         id: `cli-${crypto.randomUUID().slice(0, 8)}`,
         email: normalized,
@@ -548,15 +438,15 @@ function applyProductAccessChange(
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 8 * 1024 * 1024, // 8MB max per PNG
+    fileSize: 8 * 1024 * 1024, // 8MB max per sticker
     files: 30,
   },
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
-    if (file.mimetype === 'image/png' || ext === '.png') {
+    if (['image/png','image/webp','image/avif'].includes(file.mimetype) || ['.png','.webp','.avif'].includes(ext)) {
       cb(null, true);
     } else {
-      cb(new Error('Apenas arquivos PNG (.png) são permitidos.'));
+      cb(new Error('Envie figurinhas em PNG, WebP ou AVIF.'));
     }
   },
 });
@@ -579,10 +469,54 @@ const mediaUpload = multer({
   },
 });
 
-async function startServer() {
-  const app = express();
-  app.use(express.json({ limit: '2mb' }));
+function conversionOptions(fields: Record<string, string>) {
+  const quality = Number(fields.quality ?? 80);
+  const height = Number(fields.height ?? 1080);
+  const width = fields.width == null ? undefined : Number(fields.width);
+  const validSide = (n: number) => Number.isInteger(n) && n >= 1 && n <= 8192;
+  if (!Number.isInteger(quality) || quality < 1 || quality > 100 ||
+      !validSide(height) || (width !== undefined && !validSide(width))) return null;
+  return { quality, height, width };
+}
 
+async function convertSticker(buffer: Buffer, options: NonNullable<ReturnType<typeof conversionOptions>>) {
+  const image = sharp(buffer);
+  const meta = await image.metadata();
+  const avif = meta.format === 'heif' && meta.compression === 'av1';
+  if (!avif && meta.format !== 'webp' && meta.format !== 'png') throw Error('Formato inválido');
+  const rotated = (meta.orientation ?? 1) >= 5;
+  const ratio = rotated ? meta.height / meta.width : meta.width / meta.height;
+  const outputWidth = options.width ?? Math.round(options.height * ratio);
+  if (outputWidth > 16383 || outputWidth * options.height > 33554432) {
+    throw Error('Reduza as dimensões da imagem.');
+  }
+  return image.rotate()
+    .resize({height: options.height, width: Math.max(1, outputWidth), fit: 'fill'})
+    .webp({quality: options.quality, alphaQuality: 100, smartSubsample: true})
+    .toBuffer({resolveWithObject: true});
+}
+
+async function startServer() {
+  committed=db=await readStore();
+  const app = express();
+  app.use(express.json({limit:'2mb'}));
+  app.use('/api',writes);
+
+
+  app.get('/preview/:file',async(req,res)=>{
+    const file=req.params.file
+    if(!/^stk-[a-z0-9-]+\.(png|webp|avif)$/i.test(file)) return res.sendStatus(404)
+    const original=path.join(UPLOADS_DIR,file)
+    const thumb=original+'.webp'
+    if(!fs.existsSync(original)) return res.sendStatus(404)
+    try {
+      if(!fs.existsSync(thumb)){
+        const bytes=await sharp(original).rotate().resize(320,320,{fit:'inside',withoutEnlargement:true}).webp({quality:80}).toBuffer()
+        fs.writeFileSync(thumb,bytes)
+      }
+      res.sendFile(thumb,{maxAge:'30d',immutable:true})
+    } catch {res.sendFile(original)}
+  })
   // Serve uploaded PNG stickers, banners, and covers cleanly with proper MIME & nosniff
   app.use(
     '/uploads',
@@ -594,6 +528,8 @@ async function startServer() {
           res.setHeader('Content-Type', 'image/png');
         } else if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
           res.setHeader('Content-Type', 'image/jpeg');
+        } else if (lower.endsWith('.avif')) {
+          res.setHeader('Content-Type', 'image/avif');
         } else if (lower.endsWith('.webp')) {
           res.setHeader('Content-Type', 'image/webp');
         }
@@ -736,18 +672,19 @@ async function startServer() {
   });
 
   // Admin authentication
-  app.post('/api/admin/login', (req, res) => {
+  app.post('/api/admin/login', async (req, res) => {
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     if (!password) {
       res.status(400).json({ error: 'Informe a senha de administrador.' });
       return;
     }
-    const valid = bcrypt.compareSync(password, db.adminPasswordHash);
+    const valid = await authenticate(String(req.body.email||'').trim(),password).catch(()=>false as const);
     if (!valid) {
       res.status(401).json({ error: 'Senha incorreta. Tente novamente.' });
       return;
     }
-    const token = createAdminToken();
+    const token = createAdminToken(valid);
+    void syncMedia(valid.jwt,undefined,committed).catch(()=>console.error('Falha ao sincronizar arquivos do Storage'));
     res.json({ ok: true, token });
   });
 
@@ -852,7 +789,7 @@ async function startServer() {
     for (const s of toRemove) {
       if (s.filename) {
         const filePath = path.join(UPLOADS_DIR, path.basename(s.filename));
-        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+        if (fs.existsSync(filePath)) obsoleteFiles.push(filePath);
       }
     }
     db.stickers = db.stickers.filter((s) => s.categoryId !== removed.id);
@@ -860,11 +797,34 @@ async function startServer() {
     res.json({ ok: true, removedStickers: toRemove.length });
   });
 
-  // Admin: Upload one or multiple PNG stickers
+  // Admin: Upload one or multiple stickers
+  app.post('/api/admin/stickers/estimate', requireAdmin, (req, res) => {
+    upload.array('files', 30)(req, res, async (error: unknown) => {
+      const options = conversionOptions(req.body ?? {});
+      const files = req.files as Express.Multer.File[];
+      if (error || !options || !files?.length) {
+        res.status(400).json({error:'Confira as dimensões e o limite de 30 arquivos de até 8 MB.'});
+        return;
+      }
+      const sizes = [];
+      for (const file of files) {
+        if (res.destroyed) return;
+        try {
+          const {info} = await convertSticker(file.buffer, options);
+          sizes.push({bytes: info.size, width: info.width, height: info.height});
+        } catch {
+          res.status(400).json({error:'Confira o arquivo e as dimensões de ' + file.originalname});
+          return;
+        }
+      }
+      res.json({sizes});
+    });
+  });
+
   app.post('/api/admin/stickers', requireAdmin, (req, res) => {
-    upload.array('files', 30)(req, res, (err: unknown) => {
+    upload.array('files', 30)(req, res, async (err: unknown) => {
       if (err) {
-        const message = err instanceof Error ? err.message : 'Erro ao processar envio dos arquivos PNG.';
+        const message = err instanceof Error ? err.message : 'Erro ao processar envio das figurinhas.';
         res.status(400).json({ error: message });
         return;
       }
@@ -878,7 +838,7 @@ async function startServer() {
         return;
       }
       if (files.length === 0) {
-        res.status(400).json({ error: 'Selecione pelo menos um arquivo PNG.' });
+        res.status(400).json({ error: 'Selecione pelo menos uma figurinha.' });
         return;
       }
 
@@ -892,25 +852,39 @@ async function startServer() {
         }
       }
 
+      const options = conversionOptions(req.body);
+      if (!options) {
+        res.status(400).json({error:'Qualidade ou dimensões inválidas.'});
+        return;
+      }
       const created: StickerRecord[] = [];
       const rejected: string[] = [];
       const now = new Date().toISOString();
 
-      files.forEach((file, index) => {
-        if (!isPngBuffer(file.buffer)) {
+      // Convert sequentially to bound memory usage on large batches.
+      for (const [index, file] of files.entries()) {
+        try {
+          file.buffer = (await convertSticker(file.buffer, options)).data;
+        } catch {
           rejected.push(file.originalname);
+          continue;
+        }
+        if (res.destroyed) return;
+        const id = 'stk-' + crypto.randomUUID().slice(0, 10);
+        const filename = id + '.webp';
+        const destPath = path.join(UPLOADS_DIR, filename);
+        try {
+          fs.writeFileSync(destPath, file.buffer);
+        } catch {
+          res.status(500).json({error:'Falha ao gravar a figurinha.'});
           return;
         }
-        const id = `stk-${crypto.randomUUID().slice(0, 10)}`;
-        const filename = `${id}.png`;
-        const destPath = path.join(UPLOADS_DIR, filename);
-        fs.writeFileSync(destPath, file.buffer);
 
         const baseName = path
           .basename(file.originalname, path.extname(file.originalname))
           .replace(/[-_]+/g, ' ')
           .trim();
-        const title = (customTitles[index] || baseName || 'Figurinha PNG').slice(0, 60);
+        const title = (customTitles[index] || baseName || 'Figurinha').slice(0, 60);
 
         const record: StickerRecord = {
           id,
@@ -919,18 +893,18 @@ async function startServer() {
           kind: 'upload',
           imageUrl: `/uploads/${filename}`,
           filename,
-          fileSize: file.size,
+          fileSize: file.buffer.length,
           copyCount: 0,
           recommendedBackdrop,
           createdAt: now,
         };
         db.stickers.unshift(record);
         created.push(record);
-      });
+      }
 
       if (created.length === 0) {
         res.status(400).json({
-          error: 'Nenhum arquivo PNG válido foi encontrado. Envie arquivos com formato PNG real.',
+          error: 'Envie arquivos PNG, WebP ou AVIF válidos.',
         });
         return;
       }
@@ -974,7 +948,7 @@ async function startServer() {
     const [removed] = db.stickers.splice(idx, 1);
     if (removed.filename) {
       const filePath = path.join(UPLOADS_DIR, path.basename(removed.filename));
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      if (fs.existsSync(filePath)) obsoleteFiles.push(filePath);
     }
     saveDb(db);
     res.json({ ok: true });
@@ -1045,7 +1019,8 @@ async function startServer() {
       res.status(404).json({ error: 'Cliente não encontrado.' });
       return;
     }
-    db.clients.splice(idx, 1);
+    const [removed]=db.clients.splice(idx, 1);
+    for(const p of db.products) p.unlockedEmails=p.unlockedEmails.filter(e=>e!==removed.email)
     saveDb(db);
     res.json({ ok: true });
   });
@@ -1055,16 +1030,11 @@ async function startServer() {
     if (req.body?.accessMode === 'open' || req.body?.accessMode === 'restricted') {
       db.settings.accessMode = req.body.accessMode;
     }
+    if (Number.isInteger(req.body?.gridDarkness)) {
+      db.settings.gridDarkness = Math.max(0, Math.min(100, req.body.gridDarkness));
+    }
     if (typeof req.body?.welcomeMessage === 'string') {
       db.settings.welcomeMessage = req.body.welcomeMessage.trim().slice(0, 200);
-    }
-    if (typeof req.body?.newPassword === 'string' && req.body.newPassword.trim().length > 0) {
-      const nextPass = req.body.newPassword.trim();
-      if (nextPass.length < 6) {
-        res.status(400).json({ error: 'A nova senha deve ter pelo menos 6 caracteres.' });
-        return;
-      }
-      db.adminPasswordHash = bcrypt.hashSync(nextPass, 10);
     }
     saveDb(db);
     res.json({ ok: true, settings: db.settings });
@@ -1136,7 +1106,7 @@ async function startServer() {
       const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
       const priceLabel = typeof req.body?.priceLabel === 'string' ? req.body.priceLabel.trim().slice(0, 30) : '';
       const salesUrl = sanitizeExternalUrl(req.body?.salesUrl);
-      const accessType: 'link' | 'category' = req.body?.accessType === 'category' ? 'category' : 'link';
+      const accessType = 'link';
       const rawAccessUrl = typeof req.body?.accessUrl === 'string' ? req.body.accessUrl.trim() : '';
       const linkedCategoryId =
         typeof req.body?.linkedCategoryId === 'string' && req.body.linkedCategoryId.trim()
@@ -1152,6 +1122,7 @@ async function startServer() {
         return;
       }
 
+      if(!rawAccessUrl){res.status(400).json({error:'Informe o link de entrega.'});return}
       let accessUrl = '';
       if (accessType === 'link') {
         if (rawAccessUrl) {
@@ -1192,7 +1163,7 @@ async function startServer() {
         salesUrl,
         accessType,
         accessUrl,
-        linkedCategoryId: accessType === 'category' ? linkedCategoryId : null,
+        linkedCategoryId: null,
         webhookSecret: crypto.randomBytes(20).toString('hex'),
         unlockedEmails: [],
         active: true,
@@ -1245,12 +1216,12 @@ async function startServer() {
         product.salesUrl = validSales;
       }
       if (req.body?.accessType === 'link' || req.body?.accessType === 'category') {
-        product.accessType = req.body.accessType;
+        product.accessType = 'link';
       }
       if (typeof req.body?.accessUrl === 'string') {
         const trimmed = req.body.accessUrl.trim();
         if (!trimmed) {
-          product.accessUrl = '';
+          res.status(400).json({error:'Informe o link de entrega.'});return;
         } else {
           const validAccess = sanitizeExternalUrl(trimmed);
           if (!validAccess) {
@@ -1356,7 +1327,7 @@ async function startServer() {
   });
 
   // Public Webhook Receiver (authenticated per-product via webhookSecret)
-  app.post('/api/webhooks/products/:productId', (req, res) => {
+  app.post('/api/webhooks/products/:productId', async (req, res) => {
     const product = db.products.find((p) => p.id === req.params.productId);
     if (!product) {
       res.status(404).json({ error: 'Produto não encontrado.' });
@@ -1396,7 +1367,21 @@ async function startServer() {
       return;
     }
 
-    applyProductAccessChange(product, email, action, sourceEvent);
+    const transaction=req.body.data?.purchase?.transaction ?? body.order_id ?? body.transaction_id ?? body.transaction ?? body.sale_id ?? body.purchase_id
+    if(!['string','number'].includes(typeof transaction) || !String(transaction).trim()){
+      res.status(422).json({error:'Informe o ID da transação (transaction_id).'})
+      return
+    }
+    try {
+      const change=await orderState(product.id,String(transaction),email,action==='grant')
+      if(!change){res.json({ok:true,ignored:true});return}
+      pendingOrder=change.order
+      applyProductAccessChange(product,email,action,sourceEvent)
+      if(action==='revoke' && change.keep && !product.unlockedEmails.includes(email)) product.unlockedEmails.push(email)
+    }catch{
+      res.status(503).json({error:'Falha ao consultar compra.'})
+      return
+    }
     res.json({
       ok: true,
       productId: product.id,
@@ -1432,6 +1417,7 @@ async function startServer() {
         },
       ],
       server: {
+        fs:{deny:['**/.env*','**/data/**','**/.git/**','**/*.pem','**/*.crt','**/store.ts','**/server.ts']},
         middlewareMode: true,
         hmr: false,
         ws: false,
@@ -1448,8 +1434,8 @@ async function startServer() {
   }
 
   const port = Number(process.env.PORT) || 3000;
-  httpServer.listen(port, '0.0.0.0', () => {
-    console.log(`Colaê server listening on http://0.0.0.0:${port}`);
+  httpServer.listen(port, '127.0.0.1', () => {
+    console.log(`Colaê server listening on http://localhost:${port}`);
   });
 }
 
