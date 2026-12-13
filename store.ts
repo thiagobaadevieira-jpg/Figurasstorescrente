@@ -154,3 +154,10 @@ export async function downloadMedia(file:string){
 export async function cacheMedia(file:string,bytes:Buffer){
   await sql`insert into colae.preview_media_cache(filename,content) values (${file},${bytes}) on conflict do nothing`
 }
+
+// nextval is never rolled back or reused, even if an upload fails.
+export async function reserveStickerIds(count:number):Promise<string[]>{
+  if(!Number.isSafeInteger(count) || count<1 || count>30) throw Error('Invalid batch size')
+  const rows=await sql`select nextval('colae.sticker_number_seq')::text as id from generate_series(1,${count}::int)`
+  return rows.map(row=>String(row.id))
+}

@@ -1,4 +1,4 @@
-import {previewOnly,verifyAdmin,signOut,downloadMedia,syncMedia,authenticate, persist, readStore, orderState} from './store.js';
+import {reserveStickerIds,previewOnly,verifyAdmin,signOut,downloadMedia,syncMedia,authenticate, persist, readStore, orderState} from './store.js';
 import sharp from 'sharp';
 import crypto from 'crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -524,7 +524,7 @@ export async function startServer() {
 
   app.get('/preview/:file',async(req,res)=>{
     const file=req.params.file
-    if(!/^stk-[a-z0-9-]+\.(png|webp|avif)$/i.test(file)) return res.sendStatus(404)
+    if(!/^(?:stk-[a-z0-9-]+|[1-9][0-9]{2,})\.(png|webp|avif)$/i.test(file)) return res.sendStatus(404)
     const original=path.join(UPLOADS_DIR,file)
     const thumb=original+'.webp'
     if(!fs.existsSync(original)) return res.sendStatus(404)
@@ -863,16 +863,6 @@ export async function startServer() {
         return;
       }
 
-      let customTitles: string[] = [];
-      if (typeof req.body?.titles === 'string') {
-        try {
-          const parsed = JSON.parse(req.body.titles);
-          if (Array.isArray(parsed)) customTitles = parsed.map((t) => String(t || '').trim());
-        } catch {
-          // ignore invalid titles payload
-        }
-      }
-
       const options = conversionOptions(req.body);
       if (!options) {
         res.status(400).json({error:'Qualidade ou dimensões inválidas.'});
@@ -883,6 +873,8 @@ export async function startServer() {
       const now = new Date().toISOString();
 
       // Convert sequentially to bound memory usage on large batches.
+      let ids:string[];
+      try { ids=await reserveStickerIds(files.length) } catch {res.status(503).json({error:'Falha ao reservar IDs. Tente novamente.'});return}
       for (const [index, file] of files.entries()) {
         try {
           file.buffer = (await convertSticker(file.buffer, options)).data;
@@ -891,21 +883,17 @@ export async function startServer() {
           continue;
         }
         if (res.destroyed) return;
-        const id = 'stk-' + crypto.randomUUID().slice(0, 10);
+        const id = ids[index];
         const filename = id + '.webp';
         const destPath = path.join(UPLOADS_DIR, filename);
         try {
-          fs.writeFileSync(destPath, file.buffer);
+          fs.writeFileSync(destPath, file.buffer,{flag:'wx'});
         } catch {
           res.status(500).json({error:'Falha ao gravar a figurinha.'});
           return;
         }
 
-        const baseName = path
-          .basename(file.originalname, path.extname(file.originalname))
-          .replace(/[-_]+/g, ' ')
-          .trim();
-        const title = (customTitles[index] || baseName || 'Figurinha').slice(0, 60);
+        const title = id;
 
         const record: StickerRecord = {
           id,
@@ -947,7 +935,7 @@ export async function startServer() {
     if (typeof req.body?.title === 'string') {
       const title = req.body.title.trim();
       if (title.length >= 1 && title.length <= 60) {
-        sticker.title = title;
+        if(!/^[0-9]+$/.test(sticker.id)) sticker.title = title;
       }
     }
     if (typeof req.body?.categoryId === 'string' && db.categories.some((c) => c.id === req.body.categoryId)) {

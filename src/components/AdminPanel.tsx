@@ -1,3 +1,4 @@
+import {uploadBatches} from '../utils/uploadBatches';
 import { defaultGridDarkness, gridTone } from '../utils/gridTone';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import {
@@ -108,33 +109,18 @@ export function AdminPanel({
     quality, height: Number(height), width: locked ? undefined : Number(width),
   }), [quality, height, width, locked]);
   const validSize = [options.height, options.width ?? 1].every(n => Number.isInteger(n) && n > 0 && n <= 8192);
-  const [estimate, setEstimate] = useState<{key: string; sizes: {bytes: number; width: number; height: number}[]; error?: string}>();
-  const estimateKey = JSON.stringify([options, queuedFiles.map(item => item.id)]);
-  const current = estimate?.key === estimateKey ? estimate : undefined;
+  const [uploading, setUploading] = useState(false);
   const queueRef = useRef(queuedFiles);
   queueRef.current = queuedFiles;
-
-  useEffect(() => {
-    if (!adminToken || !validSize || !queueRef.current.length) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      try {
-        const files = queueRef.current.map(item => item.file);
-        const {sizes} = await api.estimateStickers(adminToken, files, options, controller.signal);
-        if (!controller.signal.aborted) setEstimate({key: estimateKey, sizes});
-      } catch (error) {
-        if (!controller.signal.aborted) setEstimate({key: estimateKey, sizes: [],
-          error: error instanceof Error ? error.message : 'Falha ao calcular tamanho.'});
-      }
-    }, 450);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [adminToken, estimateKey, options, validSize]);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [summary,setSummary] = useState({total:0,processed:0,count:0,original:0,webp:0,error:''});
+  const progress=summary.processed;
+  const percent=summary.total ? Math.floor(100*progress/summary.total) : 0;
+  const savings=summary.original-summary.webp;
+  const mb=(bytes:number)=> (bytes>0 && bytes<10485.76 ? '< 0,01' : (bytes/1048576).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}))+' MB';
 
   const [isDragging, setIsDragging] = useState(false);
-  const [uploading, setUploading] = useState(false);
+
   const [showInlineCategory, setShowInlineCategory] = useState(false);
   const [inlineCategoryName, setInlineCategoryName] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -278,38 +264,41 @@ export function AdminPanel({
   }
 
   async function handleUploadQueued() {
-    if (!adminToken || uploading || !current?.sizes || queuedFiles.length === 0) return;
+    if (!adminToken || uploading || !validSize || queuedFiles.length === 0) return;
     if (!uploadCategoryId) {
       showNotice('error', 'Crie ou selecione uma categoria antes de enviar.');
       return;
     }
 
+    const stats={total:queuedFiles.length,processed:0,count:0,original:0,webp:0,error:''};
+    const done=new Set<string>();
+    setSummary({...stats});
     setUploading(true);
+    dialog.current?.showModal();
     try {
-      const result = await api.uploadStickers(
-        adminToken,
-        uploadCategoryId,
-        queuedFiles.map((q) => q.file),
-        queuedFiles.map((q) => q.title),
-        options,
-      );
-      const originalBytes = queuedFiles.reduce((total, item) => total + item.file.size, 0);
-      const storedBytes = result.created.reduce((total, item) => total + (item.fileSize ?? 0), 0);
-      queuedFiles.forEach((q) => URL.revokeObjectURL(q.previewUrl));
-      setQueuedFiles([]);
-      await loadOverview(adminToken);
-      if (result.rejected.length) {
-        showNotice('error', result.created.length + ' publicadas. Arquivos inválidos: ' + result.rejected.join(', '));
-        return;
+      await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+      for(const batch of uploadBatches(queuedFiles)){
+        const files=batch.map(({file},i)=>new File([file],i+'.'+file.name.split('.').pop(),{type:file.type}));
+        const result=await api.uploadStickers(adminToken,uploadCategoryId,files,[],options);
+        const failed=new Set(result.rejected);
+        batch.forEach((item,i)=>{
+          if(failed.has(files[i].name)) return;
+          done.add(item.id);
+          stats.original+=item.file.size;
+        });
+        stats.count+=result.created.length;
+        stats.processed+=batch.length;
+        stats.webp+=result.created.reduce((sum,sticker)=>sum+(sticker.fileSize??0),0);
+        setSummary({...stats});
       }
-      showNotice(
-        'ok',
-        `${result.created.length} ${result.created.length === 1 ? 'figurinha publicada' : 'figurinhas publicadas'} em WebP. ${formatBytes(originalBytes)} → ${formatBytes(storedBytes)}.`,
-      );
     } catch (err) {
-      showNotice('error', err instanceof Error ? err.message : 'Erro ao enviar figurinhas.');
+      stats.error=err instanceof Error ? err.message : 'Erro ao enviar figurinhas.';
     } finally {
+      for(const item of queuedFiles) if(done.has(item.id)) URL.revokeObjectURL(item.previewUrl);
+      setQueuedFiles(prev=>prev.filter(item=>!done.has(item.id)));
+      setSummary({...stats});
       setUploading(false);
+      if(done.size) await loadOverview(adminToken);
     }
   }
 
@@ -916,7 +905,7 @@ export function AdminPanel({
                     Arraste ou selecione arquivos PNG, WebP ou AVIF
                   </p>
                   <p className="mt-1 text-sm text-[#6E5A65]">
-                    Envio em lotes de até 4 MB. A conversão mantém a transparência.
+                    Sem limite de quantidade. Envio em lotes automáticos, até 4 MB por arquivo na versão online. A conversão mantém a transparência.
                   </p>
                 </div>
 
@@ -927,9 +916,7 @@ export function AdminPanel({
                       <p className="text-sm font-semibold text-[#4A0D2E] tabular-nums">
                         Fila de publicação ({queuedFiles.length})
                         <span className="block text-xs font-normal mt-1" aria-live="polite">
-                          {!validSize ? 'Confira as dimensões' : current?.error ?? (current
-                            ? 'WebP estimado: ' + formatBytes(current.sizes.reduce((sum, item) => sum + item.bytes, 0))
-                            : 'Calculando tamanho…')}
+                          {validSize ? mb(queuedFiles.reduce((sum,item)=>sum+item.file.size,0))+' em arquivos originais' : 'Confira as dimensões'}
                         </span>
                       </p>
                       <div className="flex items-center gap-2">
@@ -945,14 +932,14 @@ export function AdminPanel({
                         </button>
                         <button
                           type="button"
-                          disabled={uploading || !validSize || !current?.sizes.length}
+                          disabled={uploading || !validSize || !queuedFiles.length}
                           onClick={handleUploadQueued}
                           className="px-5 py-2.5 rounded-xl bg-[#F9412E] hover:bg-[#E13220] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
                         >
                           <Check className="w-4 h-4" />
                           <span>
                             {uploading
-                              ? 'Convertendo e publicando…'
+                              ? 'Publicando '+progress+' de '+queuedFiles.length
                               : `Publicar ${queuedFiles.length} ${queuedFiles.length === 1 ? 'figurinha' : 'figurinhas'}`}
                           </span>
                         </button>
@@ -984,28 +971,10 @@ export function AdminPanel({
                             </button>
                           </div>
                           <div className="p-2.5 space-y-1">
-                            <input
-                              type="text"
-                              value={item.title}
-                              onChange={(e) =>
-                                setQueuedFiles((prev) =>
-                                  prev.map((q) =>
-                                    q.id === item.id ? { ...q, title: e.target.value } : q,
-                                  ),
-                                )
-                              }
-                              aria-label="Nome da figurinha"
-                              className="w-full text-xs font-medium text-[#2C081C] px-2 py-1 rounded-md border border-[#4A0D2E]/12 focus:outline-none focus:border-[#F9412E]"
-                            />
+                            <p title={item.file.name} className="text-xs font-medium px-1">ID ao publicar</p>
                             <p className="text-[11px] text-[#8A7580] px-1 tabular-nums">
                               {formatBytes(item.file.size)} · {item.file.name.split('.').pop()?.toUpperCase()}
                             </p>
-                            {current?.sizes[index] && (
-                              <p className="text-xs text-[#4A0D2E] font-semibold px-1">
-                                WebP · {formatBytes(current.sizes[index].bytes)}
-                                <br />{current.sizes[index].width} × {current.sizes[index].height} px
-                              </p>
-                            )}
                           </div>
                         </div>
                       ))}
@@ -1155,6 +1124,7 @@ export function AdminPanel({
                       <input
                         type="text"
                         value={editStickerTitle}
+                        readOnly={/^[0-9]+$/.test(editingSticker.id)}
                         onChange={(e) => setEditStickerTitle(e.target.value)}
                         className="w-full h-11 px-3.5 rounded-xl border border-[#4A0D2E]/18 text-sm focus:outline-none focus:border-[#F9412E]"
                         required
@@ -1587,6 +1557,31 @@ export function AdminPanel({
           })}
         </div>
       </nav>
+      <dialog ref={dialog} aria-labelledby="publish-title" onCancel={e=>{if(uploading)e.preventDefault()}}
+        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-3xl p-6 shadow-xl text-[#4A0D2E] bg-white backdrop:bg-black/50">
+        <h2 id="publish-title" className="font-display font-bold text-xl">
+          {uploading?'Convertendo e publicando':summary.count===summary.total?'Publicação concluída':'Publicação parcial'}
+        </h2>
+        <div aria-live="polite" className="flex justify-between mt-5 text-sm tabular-nums">
+          <span>{summary.count} de {summary.total} publicadas</span><strong>{percent}%</strong>
+        </div>
+        <div role="progressbar" aria-label="Progresso do lote" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}
+          className="mt-2 h-3 rounded-full overflow-hidden bg-[#F2EBE9]">
+          <div style={{width:percent+'%'}} className="h-full rounded-full bg-[#F9412E] transition-all duration-300" />
+        </div>
+        <div className="bg-[#FAF6F4] p-4 rounded-2xl space-y-2 text-sm mt-5 tabular-nums">
+          <p className="flex justify-between">Originais publicados <span>{mb(summary.original)}</span></p>
+          <p className="flex justify-between">WebP <span>{mb(summary.webp)}</span></p>
+          <p className="flex justify-between border-t border-black/10 pt-2 font-bold">
+            {savings<0?'Aumento':'Economia'} <span>{mb(Math.abs(savings))}</span>
+          </p>
+        </div>
+        {uploading ? <p className="mt-4 text-sm">Mantenha esta janela aberta.</p> : <>
+          {summary.error && <p role="alert" className="mt-4 text-sm text-red-700">{summary.error}</p>}
+          {summary.count<summary.total && <p className="mt-3 text-sm">{summary.total-summary.count} na fila para tentar novamente.</p>}
+          <button type="button" onClick={()=>dialog.current?.close()} className="mt-5 w-full rounded-xl py-3 font-semibold bg-[#F9412E] text-white cursor-pointer">Fechar</button>
+        </>}
+      </dialog>
     </div>
   );
 }
