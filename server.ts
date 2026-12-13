@@ -1,4 +1,4 @@
-import {syncMedia,authenticate, persist, readStore, orderState} from './store';
+import {previewOnly,verifyAdmin,signOut,downloadMedia,syncMedia,authenticate, persist, readStore, orderState} from './store.js';
 import sharp from 'sharp';
 import crypto from 'crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -7,12 +7,12 @@ import http from 'http';
 import multer from 'multer';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createServer as createViteServer } from 'vite';
+import {tmpdir} from 'node:os'
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const DATA_DIR = path.resolve(__dirname, 'data');
+const DATA_DIR = process.env.VERCEL ? path.join(tmpdir(),'colae') : path.resolve(__dirname, 'data');
 const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -156,11 +156,11 @@ function writes(req:Request,res:Response,next:NextFunction){
       db=committed
       async function finish(){
         try{
-          if(dirty && res.statusCode<400){
+          if(!previewOnly && dirty && res.statusCode<400){
             if(req.file || req.files){
-              const session=adminSessions.get(getBearerToken(req)||'')
+              const session=res.locals.admin
               if(!session) throw Error('Sessão expirada')
-              await syncMedia(session.jwt,committed,snapshot)
+              await syncMedia(session.jwt,committed,snapshot,UPLOADS_DIR)
             }
             await persist(committed,snapshot,pendingOrder)
             committed=snapshot
@@ -185,27 +185,6 @@ function writes(req:Request,res:Response,next:NextFunction){
     })
   })
 }
-// In-memory admin session tokens (token -> expiresAt)
-const adminSessions = new Map<string, {jwt:string,expires:number}>();
-
-
-function createAdminToken(session:{jwt:string,expires:number}): string {
-  const token = crypto.randomBytes(32).toString('hex');
-  adminSessions.set(token,session);
-  return token;
-}
-
-function isValidAdminToken(token: string | undefined): boolean {
-  if (!token) return false;
-  const expiresAt = adminSessions.get(token);
-  if (!expiresAt) return false;
-  if (Date.now() > expiresAt.expires) {
-    adminSessions.delete(token);
-    return false;
-  }
-  return true;
-}
-
 function getBearerToken(req: Request): string | undefined {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) return undefined;
@@ -214,7 +193,7 @@ function getBearerToken(req: Request): string | undefined {
 
 function requireAdmin(req: Request, res: Response, next: NextFunction): void {
   const token = getBearerToken(req);
-  if (!isValidAdminToken(token)) {
+  if (!res.locals.admin) {
     res.status(401).json({ error: 'Sessão administrativa expirada ou inválida.' });
     return;
   }
@@ -496,11 +475,35 @@ async function convertSticker(buffer: Buffer, options: NonNullable<ReturnType<ty
     .toBuffer({resolveWithObject: true});
 }
 
-async function startServer() {
+export async function startServer() {
   committed=db=await readStore();
   const app = express();
   app.use(express.json({limit:'2mb'}));
+
+  app.use('/api',async(req,res,next)=>{
+    res.setHeader('Cache-Control','private, no-store')
+    if(previewOnly && (req.path.startsWith('/webhooks') || req.path==='/admin/login')) return res.sendStatus(403)
+    const token=getBearerToken(req)
+    if(token && !previewOnly){
+      try {if(await verifyAdmin(token)) res.locals.admin={jwt:token}}
+      catch {return res.sendStatus(503)}
+    }
+    next()
+  })
   app.use('/api',writes);
+  if(process.env.VERCEL) app.get(['/uploads/:file','/preview/:file'],async(req,res)=>{
+    const file=req.params.file
+    if(previewOnly || !/^[a-zA-Z0-9_-]+[.](png|jpg|jpeg|avif|webp)$/i.test(file)) return res.sendStatus(404)
+    try {
+      const bytes=await downloadMedia(file)
+      if(!bytes) return res.sendStatus(404)
+      const thumb=req.path.startsWith('/preview/')
+      res.set({'Cache-Control':'private, max-age=600','X-Content-Type-Options':'nosniff'})
+      res.type(thumb?'webp':file.split('.').pop()!)
+      res.send(thumb?await sharp(bytes).rotate().resize(320,320,{fit:'inside',withoutEnlargement:true}).webp().toBuffer():bytes)
+    } catch {res.sendStatus(503)}
+  })
+
 
 
   app.get('/preview/:file',async(req,res)=>{
@@ -603,7 +606,7 @@ async function startServer() {
   // Client catalog (validates client email header OR admin token)
   app.get('/api/catalog', (req, res) => {
     const adminToken = getBearerToken(req);
-    const isAdmin = isValidAdminToken(adminToken);
+    const isAdmin = !!res.locals.admin;
     const clientEmail = String(req.headers['x-client-email'] || '').trim().toLowerCase();
 
     if (!isAdmin) {
@@ -683,14 +686,13 @@ async function startServer() {
       res.status(401).json({ error: 'Senha incorreta. Tente novamente.' });
       return;
     }
-    const token = createAdminToken(valid);
-    void syncMedia(valid.jwt,undefined,committed).catch(()=>console.error('Falha ao sincronizar arquivos do Storage'));
+    const token = valid.jwt;
     res.json({ ok: true, token });
   });
 
-  app.post('/api/admin/logout', (req, res) => {
+  app.post('/api/admin/logout', async (req, res) => {
     const token = getBearerToken(req);
-    if (token) adminSessions.delete(token);
+    if (token && res.locals.admin && !(await signOut(token).catch(()=>false))) return res.sendStatus(503);
     res.json({ ok: true });
   });
 
@@ -1391,13 +1393,14 @@ async function startServer() {
     });
   });
 
+  if(process.env.VERCEL) return app;
   const httpServer = http.createServer(app);
 
   // Mount Vite dev middleware in development or static dist in production
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
     process.env.DISABLE_HMR = 'true';
-    const vite = await createViteServer({
+    const vite = await (await import('vite')).createServer({
       plugins: [
         {
           name: 'disable-hmr-client-ws',
@@ -1439,4 +1442,4 @@ async function startServer() {
   });
 }
 
-startServer();
+if(!process.env.VERCEL) void startServer();

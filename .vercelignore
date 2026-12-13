@@ -1,0 +1,6 @@
+data/
+.env*
+*.log
+node_modules/
+dist/
+bun.lock

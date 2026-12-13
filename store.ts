@@ -6,7 +6,8 @@ import type { DatabaseSchema } from './server'
 dotenv.config({path:'.env.colae',quiet:true})
 const host='aws-0-sa-east-1.pooler.supabase.com'
 const password=process.env.COLAE_PASSWORD
-if(!password) throw Error('COLAE_PASSWORD ausente')
+export const previewOnly=process.env.VERCEL_ENV==='preview'
+if(!previewOnly && !password) throw Error('COLAE_PASSWORD ausente')
 const sql=postgres({host, port:6543, user:'colae_app.gahyugxpiquwjldfyail',password,
   database:'postgres', ssl:{ca:fs.readFileSync('supabase-ca.crt','utf8'),servername:host},
   prepare:false,max:4,connect_timeout:8,idle_timeout:20})
@@ -24,6 +25,12 @@ export async function authenticate(email:string,password:string){
 type Order={id:string,product:string,email:string,active:boolean}
 let revision='0'
 export async function readStore():Promise<DatabaseSchema>{
+  if(previewOnly) return {
+    settings:{accessMode:'restricted',welcomeMessage:'Colae - ambiente de testes'},
+    homeBanner:{title:'Figurinhas',subtitle:'Teste',ctaLabel:'Abrir',imageUrl:''},
+    categories:[{id:'demo',slug:'teste',name:'Teste',description:'',order:1,createdAt:'2026-01-01',updatedAt:'2026-01-01'}],stickers:[{id:'stk-demo',title:'Teste',categoryId:'demo',kind:'upload',imageUrl:'/pwa-192x192.png',copyCount:0,createdAt:'2026-01-01'}],products:[],webhookLogs:[],
+    clients:[{id:'demo',email:'preview@example.invalid',authorized:true,lastAccessAt:null,accessCount:0,createdAt:new Date().toISOString()}]
+  } as DatabaseSchema
   const [row]=await sql`select revision,data as settings,
     (select data from colae.banners where id='home') as banner,
     (select jsonb_agg(data order by (data->>'order')::int) from colae.categories c
@@ -95,7 +102,7 @@ export async function persist(before:DatabaseSchema,after:DatabaseSchema,order?:
 }
 
 const storage='https://gahyugxpiquwjldfyail.supabase.co/storage/v1'
-export async function syncMedia(jwt:string,before:DatabaseSchema|undefined,after:DatabaseSchema){
+export async function syncMedia(jwt:string,before:DatabaseSchema|undefined,after:DatabaseSchema,dir:string){
   const headers={apikey:'sb_publishable_VrrAq99zIneXjqqmJS1grw_oNJl_CZB',Authorization:'Bearer '+jwt}
   const files=(db?:DatabaseSchema)=>new Set(db?[db.homeBanner.filename,...db.products.map(p=>p.coverFilename),...db.stickers.map(s=>s.filename)].filter((v):v is string=>!!v && /^[\w-]+\.(png|jpg|jpeg|webp|avif)$/i.test(v)):[])
   const old=files(before)
@@ -107,7 +114,7 @@ export async function syncMedia(jwt:string,before:DatabaseSchema|undefined,after
     if(!create.ok && create.status!==409) throw Error('Storage bucket')
   }
   for(const file of added){
-    const path='data/uploads/'+file
+    const path=dir+'/'+file
     const object=storage+'/object/colae-media/'+file
     if(!before && fs.existsSync(path)) continue
     if(!before){
@@ -119,4 +126,24 @@ export async function syncMedia(jwt:string,before:DatabaseSchema|undefined,after
     const upload=await fetch(object,{method:'POST',headers:{...headers,'Content-Type':type},body:fs.readFileSync(path),signal:AbortSignal.timeout(30000)})
     if(!upload.ok) throw Error('Storage upload')
   }
+}
+const publicKey='sb_publishable_VrrAq99zIneXjqqmJS1grw_oNJl_CZB'
+export async function verifyAdmin(jwt:string){
+  if(jwt.length>8192 || jwt.split('.').length!==3) return false
+  const resp=await fetch(authUrl+'/user',{headers:{apikey:publicKey,Authorization:'Bearer '+jwt},signal:AbortSignal.timeout(5000)})
+  if(!resp.ok) return false
+  const user=await resp.json()
+  const sid=JSON.parse(Buffer.from(jwt.split('.')[1],'base64url').toString()).session_id
+  return !!sid && (await sql`select 1 from colae.admin_roles a join auth.sessions s on s.user_id=a.user_id where s.id=${sid} and a.user_id=${user.id}`).length===1
+}
+export async function signOut(jwt:string){
+  return (await fetch(authUrl+'/logout?scope=local',{method:'POST',headers:{apikey:publicKey,Authorization:'Bearer '+jwt},signal:AbortSignal.timeout(5000)})).ok
+}
+export async function downloadMedia(file:string){
+  const key=process.env.SUPABASE_SECRET_KEY
+  if(!key) throw Error('Missing storage configuration')
+  const response=await fetch(storage+'/object/authenticated/colae-media/'+encodeURIComponent(file),{headers:{apikey:key},signal:AbortSignal.timeout(12000)})
+  if(response.status===404) return null
+  if(!response.ok) throw Error('Storage unavailable')
+  return Buffer.from(await response.arrayBuffer())
 }
