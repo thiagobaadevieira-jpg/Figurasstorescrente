@@ -6,7 +6,7 @@ import type { DatabaseSchema } from './server'
 dotenv.config({path:'.env.colae',quiet:true})
 const host='aws-0-sa-east-1.pooler.supabase.com'
 const password=process.env.COLAE_PASSWORD
-export const previewOnly=process.env.VERCEL_ENV==='preview'
+export const previewOnly=process.env.VERCEL_ENV==='preview' && !password
 if(!previewOnly && !password) throw Error('COLAE_PASSWORD ausente')
 const sql=postgres({host, port:6543, user:'colae_app.gahyugxpiquwjldfyail',password,
   database:'postgres', ssl:{ca:fs.readFileSync('supabase-ca.crt','utf8'),servername:host},
@@ -125,6 +125,7 @@ export async function syncMedia(jwt:string,before:DatabaseSchema|undefined,after
     const type=file.endsWith('.avif')?'image/avif':file.endsWith('.png')?'image/png':file.endsWith('.webp')?'image/webp':'image/jpeg'
     const upload=await fetch(object,{method:'POST',headers:{...headers,'Content-Type':type},body:fs.readFileSync(path),signal:AbortSignal.timeout(30000)})
     if(!upload.ok) throw Error('Storage upload')
+    if(process.env.VERCEL) await cacheMedia(file,fs.readFileSync(path))
   }
 }
 const publicKey='sb_publishable_VrrAq99zIneXjqqmJS1grw_oNJl_CZB'
@@ -134,16 +135,22 @@ export async function verifyAdmin(jwt:string){
   if(!resp.ok) return false
   const user=await resp.json()
   const sid=JSON.parse(Buffer.from(jwt.split('.')[1],'base64url').toString()).session_id
-  return !!sid && (await sql`select 1 from colae.admin_roles a join auth.sessions s on s.user_id=a.user_id where s.id=${sid} and a.user_id=${user.id}`).length===1
+  return !!sid && (await sql`select 1 where colae.is_live_admin(${user.id}::uuid,${sid}::uuid)`).length===1
 }
 export async function signOut(jwt:string){
   return (await fetch(authUrl+'/logout?scope=local',{method:'POST',headers:{apikey:publicKey,Authorization:'Bearer '+jwt},signal:AbortSignal.timeout(5000)})).ok
 }
 export async function downloadMedia(file:string){
+  const [row]=await sql`select content from colae.preview_media_cache where filename=${file}`
+  if(row) return Buffer.from(row.content)
   const key=process.env.SUPABASE_SECRET_KEY
   if(!key) throw Error('Missing storage configuration')
   const response=await fetch(storage+'/object/authenticated/colae-media/'+encodeURIComponent(file),{headers:{apikey:key},signal:AbortSignal.timeout(12000)})
   if(response.status===404) return null
   if(!response.ok) throw Error('Storage unavailable')
   return Buffer.from(await response.arrayBuffer())
+}
+
+export async function cacheMedia(file:string,bytes:Buffer){
+  await sql`insert into colae.preview_media_cache(filename,content) values (${file},${bytes}) on conflict do nothing`
 }

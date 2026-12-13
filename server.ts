@@ -156,7 +156,7 @@ function writes(req:Request,res:Response,next:NextFunction){
       db=committed
       async function finish(){
         try{
-          if(!previewOnly && dirty && res.statusCode<400){
+          if(!previewOnly && (!process.env.VERCEL || res.locals.admin) && dirty && res.statusCode<400){
             if(req.file || req.files){
               const session=res.locals.admin
               if(!session) throw Error('Sessão expirada')
@@ -482,7 +482,8 @@ export async function startServer() {
 
   app.use('/api',async(req,res,next)=>{
     res.setHeader('Cache-Control','private, no-store')
-    if(previewOnly && (req.path.startsWith('/webhooks') || req.path==='/admin/login')) return res.sendStatus(403)
+    if(process.env.VERCEL && (/^\/webhooks/i.test(req.path) || /\/test-webhook/i.test(req.path))) return res.sendStatus(403)
+    if(previewOnly && req.path==='/admin/login') return res.sendStatus(403)
     const token=getBearerToken(req)
     if(token && !previewOnly){
       try {if(await verifyAdmin(token)) res.locals.admin={jwt:token}}
@@ -495,6 +496,8 @@ export async function startServer() {
     const file=req.params.file
     if(previewOnly || !/^[a-zA-Z0-9_-]+[.](png|jpg|jpeg|avif|webp)$/i.test(file)) return res.sendStatus(404)
     try {
+      const active=await readStore()
+      if(![active.homeBanner.filename,...active.products.filter(p=>p.active).map(p=>p.coverFilename),...active.stickers.map(s=>s.filename)].includes(file)) return res.sendStatus(404)
       const bytes=await downloadMedia(file)
       if(!bytes) return res.sendStatus(404)
       const thumb=req.path.startsWith('/preview/')
@@ -631,7 +634,7 @@ export async function startServer() {
       .sort((a, b) => a.order - b.order)
       .map((p) => {
         const unlocked =
-          Boolean(clientEmail && p.unlockedEmails.includes(clientEmail)) ||
+          Boolean(!process.env.VERCEL && clientEmail && p.unlockedEmails.includes(clientEmail)) ||
           (isAdmin && !isValidEmail(clientEmail));
         return {
           id: p.id,
