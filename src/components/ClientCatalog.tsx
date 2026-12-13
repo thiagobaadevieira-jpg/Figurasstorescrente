@@ -1,22 +1,41 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   Check,
   ChevronRight,
   CircleHelp,
   Copy,
+  ExternalLink,
+  Flame,
   Heart,
+  Home,
   LayoutGrid,
+  Lock,
   LogOut,
   Search,
   Settings,
+  Unlock,
   X,
 } from 'lucide-react';
 import { api } from '../api';
-import type { Category, Sticker } from '../types';
+import type { Category, ClientProduct, HomeBanner, Sticker } from '../types';
 import { copyStickerAsPng } from '../utils/stickerPng';
 import { BrandLogo } from './BrandLogo';
 import { StickerPreview } from './StickerPreview';
+
+function getSafeHref(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 interface ClientCatalogProps {
   clientEmail: string;
@@ -26,7 +45,7 @@ interface ClientCatalogProps {
   onOpenAdmin: () => void;
 }
 
-type ClientTab = 'categories' | 'favorites' | 'guide';
+type ClientTab = 'home' | 'categories' | 'newest' | 'favorites' | 'guide';
 type BackdropMode = 'dark' | 'checker' | 'light';
 
 interface ToastState {
@@ -35,6 +54,13 @@ interface ToastState {
 }
 
 const FAVORITES_KEY = 'colae_favorites_v1';
+
+const DEFAULT_HOME_BANNER: HomeBanner = {
+  imageUrl: null,
+  title: 'Figurinhas para Stories',
+  subtitle: 'Copie figurinhas em PNG transparente em um clique e cole direto nos seus Stories.',
+  ctaLabel: 'Abrir figurinhas',
+};
 
 export function ClientCatalog({
   clientEmail,
@@ -45,10 +71,12 @@ export function ClientCatalog({
 }: ClientCatalogProps) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [stickers, setStickers] = useState<Sticker[]>([]);
+  const [homeBanner, setHomeBanner] = useState<HomeBanner>(DEFAULT_HOME_BANNER);
+  const [products, setProducts] = useState<ClientProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<ClientTab>('categories');
+  const [activeTab, setActiveTab] = useState<ClientTab>('home');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [backdrop, setBackdrop] = useState<BackdropMode>('dark');
@@ -75,6 +103,8 @@ export function ClientCatalog({
         if (!active) return;
         setCategories(data.categories);
         setStickers(data.stickers);
+        setHomeBanner(data.homeBanner || DEFAULT_HOME_BANNER);
+        setProducts(Array.isArray(data.products) ? data.products : []);
       })
       .catch((err) => {
         if (!active) return;
@@ -159,7 +189,32 @@ export function ClientCatalog({
     });
   }, [categories, normalizedQuery, stickersByCategory]);
 
+  const categoryNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const cat of categories) {
+      map.set(cat.id, cat.name);
+    }
+    return map;
+  }, [categories]);
+
+  const newestStickers = useMemo(() => {
+    return [...stickers].sort((a, b) => {
+      const timeDiff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      if (timeDiff !== 0) return timeDiff;
+      if (a.kind !== b.kind) return a.kind === 'upload' ? -1 : 1;
+      return 0;
+    });
+  }, [stickers]);
+
   const displayedStickers = useMemo(() => {
+    if (activeTab === 'newest') {
+      if (!normalizedQuery) return newestStickers;
+      return newestStickers.filter(
+        (s) =>
+          s.title.toLowerCase().includes(normalizedQuery) ||
+          (categoryNameMap.get(s.categoryId) || '').toLowerCase().includes(normalizedQuery),
+      );
+    }
     if (activeTab === 'favorites') {
       const favSet = new Set(favorites);
       return stickers.filter(
@@ -177,7 +232,16 @@ export function ClientCatalog({
       return stickers.filter((s) => s.title.toLowerCase().includes(normalizedQuery));
     }
     return [];
-  }, [activeTab, favorites, normalizedQuery, selectedCategoryId, stickers, stickersByCategory]);
+  }, [
+    activeTab,
+    categoryNameMap,
+    favorites,
+    newestStickers,
+    normalizedQuery,
+    selectedCategoryId,
+    stickers,
+    stickersByCategory,
+  ]);
 
   const backdropSurfaceClass =
     backdrop === 'dark'
@@ -186,7 +250,7 @@ export function ClientCatalog({
         ? 'bg-checker-light border-[#4A0D2E]/12'
         : 'bg-white border-[#4A0D2E]/12';
 
-  const renderStickerGrid = (items: Sticker[]) => (
+  const renderStickerGrid = (items: Sticker[], showCategoryMeta = false) => (
     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-5">
       {items.map((sticker) => {
         const isCopied = copiedId === sticker.id;
@@ -250,9 +314,16 @@ export function ClientCatalog({
               </button>
             </div>
 
-            <div className="mt-2.5 px-1 flex items-center justify-between gap-2">
-              <p className="text-sm font-medium text-[#2C081C] truncate">{sticker.title}</p>
-              <span className="text-xs text-[#8A7580] tabular-nums shrink-0">PNG</span>
+            <div className="mt-2.5 px-1">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-medium text-[#2C081C] truncate">{sticker.title}</p>
+                <span className="text-xs text-[#8A7580] tabular-nums shrink-0">PNG</span>
+              </div>
+              {showCategoryMeta && (
+                <p className="text-xs text-[#7A6671] truncate mt-0.5">
+                  {categoryNameMap.get(sticker.categoryId) || 'Coleção'}
+                </p>
+              )}
             </div>
           </div>
         );
@@ -268,7 +339,7 @@ export function ClientCatalog({
           <button
             type="button"
             onClick={() => {
-              setActiveTab('categories');
+              setActiveTab('home');
               setSelectedCategoryId(null);
               setSearchQuery('');
             }}
@@ -278,6 +349,21 @@ export function ClientCatalog({
           </button>
 
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('home');
+                setSelectedCategoryId(null);
+                setSearchQuery('');
+              }}
+              className={`py-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'home'
+                  ? 'text-[#4A0D2E] font-semibold border-b-2 border-[#F9412E]'
+                  : 'text-[#6E5A65] hover:text-[#4A0D2E]'
+              }`}
+            >
+              Home
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -291,6 +377,21 @@ export function ClientCatalog({
               }`}
             >
               Categorias
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('newest');
+                setSelectedCategoryId(null);
+                setSearchQuery('');
+              }}
+              className={`py-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'newest'
+                  ? 'text-[#4A0D2E] font-semibold border-b-2 border-[#F9412E]'
+                  : 'text-[#6E5A65] hover:text-[#4A0D2E]'
+              }`}
+            >
+              Novidades
             </button>
             <button
               type="button"
@@ -370,6 +471,213 @@ export function ClientCatalog({
               Entrar novamente
             </button>
           </div>
+        ) : activeTab === 'home' ? (
+          /* Home View — Fixed Figurinhas Banner + Store Products Showcase */
+          <div className="space-y-8">
+            <div>
+              <p className="text-xs font-medium text-[#7A6671] mb-1">
+                Acesso ativo · {clientEmail}
+              </p>
+              <h1 className="font-display font-extrabold text-3xl sm:text-4xl text-[#4A0D2E] tracking-tight">
+                Seus conteúdos
+              </h1>
+            </div>
+
+            {/* Fixed #1 Product Banner: Figurinhas (image uploaded in Admin or crisp editorial fallback) */}
+            <section>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('categories');
+                  setSelectedCategoryId(null);
+                  setSearchQuery('');
+                }}
+                className="group w-full text-left rounded-3xl overflow-hidden border border-[#4A0D2E]/12 hover:border-[#F9412E]/60 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E] block bg-[#2C081C]"
+              >
+                {homeBanner.imageUrl ? (
+                  <div className="relative w-full">
+                    <img
+                      src={homeBanner.imageUrl}
+                      alt={homeBanner.title || 'Figurinhas para Stories'}
+                      className="w-full h-auto max-h-[420px] object-cover block transition-transform duration-300 group-hover:scale-[1.015]"
+                    />
+                  </div>
+                ) : (
+                  <div className="relative p-6 sm:p-10 bg-gradient-to-br from-[#4A0D2E] via-[#3A0924] to-[#240616] text-white flex flex-col md:flex-row md:items-center justify-between gap-6">
+                    <div className="max-w-xl">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-[#FF8A7A]">
+                        Acesso liberado
+                      </p>
+                      <h2 className="mt-2 font-display font-extrabold text-2xl sm:text-3xl tracking-tight">
+                        {homeBanner.title}
+                      </h2>
+                      <p className="mt-2 text-sm sm:text-base text-white/80 leading-relaxed">
+                        {homeBanner.subtitle}
+                      </p>
+                      <span className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#F9412E] group-hover:bg-[#E13220] text-white text-sm font-semibold transition-colors">
+                        <span>{homeBanner.ctaLabel}</span>
+                        <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                      </span>
+                    </div>
+
+                    {stickers.length > 0 && (
+                      <div className="hidden sm:grid grid-cols-3 gap-3 shrink-0 w-64">
+                        {stickers.slice(0, 3).map((stk) => (
+                          <div
+                            key={stk.id}
+                            className="aspect-square rounded-2xl bg-white/10 p-2.5 flex items-center justify-center border border-white/10"
+                          >
+                            <StickerPreview sticker={stk} />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </button>
+            </section>
+
+            {/* Registered Products Grid */}
+            {products.length > 0 && (
+              <section className="space-y-4">
+                <div className="flex items-end justify-between gap-4">
+                  <div>
+                    <h2 className="font-display font-bold text-xl sm:text-2xl text-[#4A0D2E]">
+                      Mais produtos
+                    </h2>
+                    <p className="text-xs sm:text-sm text-[#6E5A65] mt-0.5">
+                      Toque em um produto para acessar ou garantir o seu.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
+                  {products.map((product) => {
+                    const isUnlocked = product.unlocked;
+                    const safeSalesHref = getSafeHref(product.salesUrl);
+                    const safeAccessHref = getSafeHref(product.accessUrl);
+
+                    const cardInner = (
+                      <>
+                        <div className="relative aspect-[16/10] w-full bg-[#1E121A] overflow-hidden">
+                          {product.coverUrl ? (
+                            <img
+                              src={product.coverUrl}
+                              alt={product.title}
+                              className={`w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03] ${
+                                !isUnlocked ? 'brightness-90' : ''
+                              }`}
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#4A0D2E] to-[#2C081C] px-5 text-center">
+                              <span className="font-display font-bold text-lg text-white/90">
+                                {product.title}
+                              </span>
+                            </div>
+                          )}
+
+                          <div
+                            className={`absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold backdrop-blur-md ${
+                              isUnlocked
+                                ? 'bg-emerald-600/95 text-white'
+                                : 'bg-[#2C081C]/85 text-white'
+                            }`}
+                          >
+                            {isUnlocked ? (
+                              <>
+                                <Unlock className="w-3 h-3" />
+                                <span>Liberado</span>
+                              </>
+                            ) : (
+                              <>
+                                <Lock className="w-3 h-3" />
+                                <span>Disponível</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+                          <div>
+                            <div className="flex items-start justify-between gap-2">
+                              <h3 className="font-display font-bold text-lg text-[#4A0D2E] group-hover:text-[#F9412E] transition-colors">
+                                {product.title}
+                              </h3>
+                              {!isUnlocked && product.priceLabel && (
+                                <span className="text-sm font-bold text-[#F9412E] whitespace-nowrap shrink-0">
+                                  {product.priceLabel}
+                                </span>
+                              )}
+                            </div>
+                            {product.description && (
+                              <p className="mt-1.5 text-sm text-[#6E5A65] line-clamp-2">
+                                {product.description}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex items-center justify-between text-xs font-semibold pt-2 border-t border-[#4A0D2E]/8">
+                            {isUnlocked ? (
+                              <span className="text-emerald-700 inline-flex items-center gap-1.5">
+                                <span>Acessar conteúdo</span>
+                                <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+                              </span>
+                            ) : (
+                              <span className="text-[#F9412E] inline-flex items-center gap-1.5">
+                                <span>Ver página de vendas</span>
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </>
+                    );
+
+                    const cardClasses =
+                      'group text-left rounded-2xl bg-white border border-[#4A0D2E]/10 hover:border-[#F9412E]/55 transition-all duration-200 overflow-hidden flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E]';
+
+                    if (isUnlocked && product.accessType === 'category' && product.linkedCategoryId) {
+                      return (
+                        <button
+                          key={product.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveTab('categories');
+                            setSelectedCategoryId(product.linkedCategoryId || null);
+                            setSearchQuery('');
+                          }}
+                          className={cardClasses}
+                        >
+                          {cardInner}
+                        </button>
+                      );
+                    }
+
+                    const targetHref = isUnlocked ? safeAccessHref || safeSalesHref : safeSalesHref;
+                    if (targetHref) {
+                      return (
+                        <a
+                          key={product.id}
+                          href={targetHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={cardClasses}
+                        >
+                          {cardInner}
+                        </a>
+                      );
+                    }
+
+                    return (
+                      <div key={product.id} className={cardClasses}>
+                        {cardInner}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+          </div>
         ) : activeTab === 'guide' ? (
           /* Guide View: Como colar nos Stories */
           <div className="max-w-3xl">
@@ -424,13 +732,83 @@ export function ClientCatalog({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setActiveTab('categories')}
-              className="mt-8 inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#F9412E] text-white text-sm font-semibold hover:bg-[#E13220] transition-colors cursor-pointer"
-            >
-              <span>Voltar para as categorias</span>
-            </button>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setActiveTab('categories')}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#F9412E] text-white text-sm font-semibold hover:bg-[#E13220] transition-colors cursor-pointer"
+              >
+                <span>Voltar para as categorias</span>
+              </button>
+            </div>
+          </div>
+        ) : activeTab === 'newest' ? (
+          /* Novidades View — Latest PNG stickers sorted newest-first */
+          <div className="space-y-6">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+              <div>
+                <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[#4A0D2E]">
+                  Novidades
+                </h1>
+                <p className="mt-1 text-sm text-[#6E5A65] tabular-nums">
+                  {displayedStickers.length}{' '}
+                  {displayedStickers.length === 1 ? 'figurinha recente' : 'figurinhas recentes'} · Recém-adicionadas prontas para copiar
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="relative flex-1 sm:flex-initial sm:w-56">
+                  <Search className="w-4 h-4 text-[#8E7784] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Buscar nas novidades..."
+                    className="w-full h-10 pl-10 pr-3 rounded-xl bg-white border border-[#4A0D2E]/14 text-sm text-[#2C081C] placeholder:text-[#9E8B95] focus:outline-none focus:border-[#F9412E]"
+                  />
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="Fundo de visualização das figurinhas"
+                  className="inline-flex items-center p-1 rounded-xl bg-[#EFEAE4]"
+                >
+                  {(
+                    [
+                      { id: 'dark', label: 'Escuro' },
+                      { id: 'checker', label: 'Grade' },
+                      { id: 'light', label: 'Claro' },
+                    ] as const
+                  ).map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      onClick={() => setBackdrop(option.id)}
+                      className={`px-3 py-1.5 min-h-[34px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        backdrop === option.id
+                          ? 'bg-white text-[#4A0D2E] shadow-xs'
+                          : 'text-[#6E5A65] hover:text-[#4A0D2E]'
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {displayedStickers.length === 0 ? (
+              <div className="py-16 text-center rounded-2xl bg-white border border-[#4A0D2E]/10 px-6">
+                <p className="font-display font-bold text-lg text-[#4A0D2E]">
+                  Nenhuma novidade encontrada
+                </p>
+                <p className="mt-1.5 text-sm text-[#6E5A65]">
+                  Tente outro termo ou explore todas as categorias.
+                </p>
+              </div>
+            ) : (
+              renderStickerGrid(displayedStickers, true)
+            )}
           </div>
         ) : activeTab === 'favorites' ? (
           /* Favorites View */
@@ -625,6 +1003,7 @@ export function ClientCatalog({
             </div>
 
             {/* Category Cards Grid */}
+            <section>
             {filteredCategories.length === 0 ? (
               <div className="py-16 text-center rounded-2xl bg-white border border-[#4A0D2E]/10 px-6">
                 <p className="font-display font-bold text-lg text-[#4A0D2E]">
@@ -639,7 +1018,6 @@ export function ClientCatalog({
                 {filteredCategories.map((category) => {
                   const catStickers = stickersByCategory.get(category.id) || [];
                   const previewItems = catStickers.slice(0, 4);
-                  const totalCopies = catStickers.reduce((sum, s) => sum + (s.copyCount || 0), 0);
 
                   return (
                     <button
@@ -669,33 +1047,23 @@ export function ClientCatalog({
                         )}
                       </div>
 
-                      <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-                        <div>
-                          <div className="flex items-center justify-between gap-2">
-                            <h2 className="font-display font-bold text-lg text-[#4A0D2E] group-hover:text-[#F9412E] transition-colors truncate">
-                              {category.name}
-                            </h2>
-                            <ChevronRight className="w-4 h-4 text-[#9E8B95] group-hover:text-[#F9412E] group-hover:translate-x-0.5 transition-all shrink-0" />
-                          </div>
-                          <p className="mt-1 text-sm text-[#6E5A65] line-clamp-2">
-                            {category.description}
-                          </p>
+                      <div className="p-5 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <h2 className="font-display font-bold text-lg text-[#4A0D2E] group-hover:text-[#F9412E] transition-colors truncate">
+                            {category.name}
+                          </h2>
+                          <ChevronRight className="w-4 h-4 text-[#9E8B95] group-hover:text-[#F9412E] group-hover:translate-x-0.5 transition-all shrink-0" />
                         </div>
-
-                        <div className="flex items-center gap-2 text-xs font-medium text-[#7A6671] tabular-nums">
-                          <span>
-                            {catStickers.length}{' '}
-                            {catStickers.length === 1 ? 'figurinha' : 'figurinhas'}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span>{totalCopies} cópias</span>
-                        </div>
+                        <p className="mt-1 text-sm text-[#6E5A65] line-clamp-2">
+                          {category.description}
+                        </p>
                       </div>
                     </button>
                   );
                 })}
               </div>
             )}
+            </section>
 
             {/* Instant sticker results when user searches on the home screen */}
             {normalizedQuery && displayedStickers.length > 0 && (
@@ -766,12 +1134,32 @@ export function ClientCatalog({
         </div>
       )}
 
-      {/* Mobile Fixed Bottom Navigation Bar */}
+      {/* Mobile Fixed Bottom Navigation Bar (5 tabs) */}
       <nav
         aria-label="Navegação principal"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#4A0D2E]/10 pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="grid grid-cols-3 h-[60px] items-center">
+        <div className="grid grid-cols-5 h-[60px] items-center">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('home');
+              setSelectedCategoryId(null);
+              setSearchQuery('');
+            }}
+            aria-current={activeTab === 'home' ? 'page' : undefined}
+            className={`h-full min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+              activeTab === 'home'
+                ? 'text-[#F9412E]'
+                : 'text-[#7A6671] active:text-[#4A0D2E]'
+            }`}
+          >
+            <Home className="w-[20px] h-[20px]" strokeWidth={activeTab === 'home' ? 2.3 : 1.8} />
+            <span className={`text-[10px] leading-none whitespace-nowrap ${activeTab === 'home' ? 'font-bold' : 'font-medium'}`}>
+              Home
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -785,9 +1173,29 @@ export function ClientCatalog({
                 : 'text-[#7A6671] active:text-[#4A0D2E]'
             }`}
           >
-            <LayoutGrid className="w-[21px] h-[21px]" strokeWidth={activeTab === 'categories' ? 2.3 : 1.8} />
-            <span className={`text-[11px] leading-none whitespace-nowrap ${activeTab === 'categories' ? 'font-bold' : 'font-medium'}`}>
+            <LayoutGrid className="w-[20px] h-[20px]" strokeWidth={activeTab === 'categories' ? 2.3 : 1.8} />
+            <span className={`text-[10px] leading-none whitespace-nowrap ${activeTab === 'categories' ? 'font-bold' : 'font-medium'}`}>
               Categorias
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('newest');
+              setSelectedCategoryId(null);
+              setSearchQuery('');
+            }}
+            aria-current={activeTab === 'newest' ? 'page' : undefined}
+            className={`h-full min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+              activeTab === 'newest'
+                ? 'text-[#F9412E]'
+                : 'text-[#7A6671] active:text-[#4A0D2E]'
+            }`}
+          >
+            <Flame className="w-[20px] h-[20px]" strokeWidth={activeTab === 'newest' ? 2.3 : 1.8} />
+            <span className={`text-[10px] leading-none whitespace-nowrap ${activeTab === 'newest' ? 'font-bold' : 'font-medium'}`}>
+              Novidades
             </span>
           </button>
 
@@ -805,10 +1213,10 @@ export function ClientCatalog({
             }`}
           >
             <Heart
-              className={`w-[21px] h-[21px] ${activeTab === 'favorites' ? 'fill-current' : ''}`}
+              className={`w-[20px] h-[20px] ${activeTab === 'favorites' ? 'fill-current' : ''}`}
               strokeWidth={activeTab === 'favorites' ? 2.2 : 1.8}
             />
-            <span className={`text-[11px] leading-none whitespace-nowrap ${activeTab === 'favorites' ? 'font-bold' : 'font-medium'}`}>
+            <span className={`text-[10px] leading-none whitespace-nowrap ${activeTab === 'favorites' ? 'font-bold' : 'font-medium'}`}>
               Favoritas
             </span>
           </button>
@@ -826,8 +1234,8 @@ export function ClientCatalog({
                 : 'text-[#7A6671] active:text-[#4A0D2E]'
             }`}
           >
-            <CircleHelp className="w-[21px] h-[21px]" strokeWidth={activeTab === 'guide' ? 2.3 : 1.8} />
-            <span className={`text-[11px] leading-none whitespace-nowrap ${activeTab === 'guide' ? 'font-bold' : 'font-medium'}`}>
+            <CircleHelp className="w-[20px] h-[20px]" strokeWidth={activeTab === 'guide' ? 2.3 : 1.8} />
+            <span className={`text-[10px] leading-none whitespace-nowrap ${activeTab === 'guide' ? 'font-bold' : 'font-medium'}`}>
               Como colar
             </span>
           </button>

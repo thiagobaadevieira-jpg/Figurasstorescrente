@@ -42,18 +42,70 @@ export interface AppSettings {
   welcomeMessage: string;
 }
 
+export interface HomeBanner {
+  imageUrl: string | null;
+  title: string;
+  subtitle: string;
+  ctaLabel: string;
+}
+
+export interface StoreProduct {
+  id: string;
+  title: string;
+  description: string;
+  priceLabel: string;
+  coverUrl: string | null;
+  salesUrl: string;
+  accessType: 'link' | 'category';
+  accessUrl: string;
+  linkedCategoryId: string | null;
+  webhookSecret: string;
+  unlockedEmails: string[];
+  active: boolean;
+  order: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ClientProduct {
+  id: string;
+  title: string;
+  description: string;
+  priceLabel: string;
+  coverUrl: string | null;
+  salesUrl: string;
+  accessType: 'link' | 'category';
+  accessUrl?: string;
+  linkedCategoryId?: string | null;
+  unlocked: boolean;
+  order: number;
+}
+
+export interface WebhookLog {
+  id: string;
+  productId: string;
+  productTitle: string;
+  email: string;
+  action: 'grant' | 'revoke';
+  sourceEvent: string;
+  createdAt: string;
+}
+
 export interface AdminStats {
   totalStickers: number;
   totalCategories: number;
   totalCopies: number;
   totalClients: number;
   authorizedClients: number;
+  totalProducts: number;
 }
 
 export interface CatalogResponse {
   categories: Category[];
   stickers: Sticker[];
   settings: AppSettings;
+  homeBanner: HomeBanner;
+  products: ClientProduct[];
 }
 
 export interface AdminOverviewResponse {
@@ -61,5 +113,8 @@ export interface AdminOverviewResponse {
   stickers: Sticker[];
   clients: ClientAccess[];
   settings: AppSettings;
+  homeBanner: HomeBanner;
+  products: StoreProduct[];
+  webhookLogs: WebhookLog[];
   stats: AdminStats;
 }

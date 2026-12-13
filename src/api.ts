@@ -1,4 +1,13 @@
-import type { AdminOverviewResponse, AppSettings, CatalogResponse, Category, ClientAccess, Sticker } from './types';
+import type {
+  AdminOverviewResponse,
+  AppSettings,
+  CatalogResponse,
+  Category,
+  ClientAccess,
+  HomeBanner,
+  Sticker,
+  StoreProduct,
+} from './types';
 
 async function requestJson<T>(url: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(url, options);
@@ -188,6 +197,143 @@ export const api = {
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify(payload),
+    });
+  },
+
+  updateHomeBanner(
+    token: string,
+    payload: {
+      title?: string;
+      subtitle?: string;
+      ctaLabel?: string;
+      image?: File | null;
+      removeImage?: boolean;
+    },
+  ): Promise<{ ok: boolean; homeBanner: HomeBanner }> {
+    const form = new FormData();
+    if (payload.title !== undefined) form.append('title', payload.title);
+    if (payload.subtitle !== undefined) form.append('subtitle', payload.subtitle);
+    if (payload.ctaLabel !== undefined) form.append('ctaLabel', payload.ctaLabel);
+    if (payload.removeImage) form.append('removeImage', 'true');
+    if (payload.image) form.append('image', payload.image);
+    return requestJson('/api/admin/home-banner', {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    });
+  },
+
+  createProduct(
+    token: string,
+    payload: {
+      title: string;
+      description: string;
+      priceLabel: string;
+      salesUrl: string;
+      accessType: 'link' | 'category';
+      accessUrl?: string;
+      linkedCategoryId?: string | null;
+      cover?: File | null;
+    },
+  ): Promise<StoreProduct> {
+    const form = new FormData();
+    form.append('title', payload.title);
+    form.append('description', payload.description);
+    form.append('priceLabel', payload.priceLabel);
+    form.append('salesUrl', payload.salesUrl);
+    form.append('accessType', payload.accessType);
+    if (payload.accessUrl) form.append('accessUrl', payload.accessUrl);
+    if (payload.linkedCategoryId) form.append('linkedCategoryId', payload.linkedCategoryId);
+    if (payload.cover) form.append('cover', payload.cover);
+    return requestJson('/api/admin/products', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    });
+  },
+
+  updateProduct(
+    token: string,
+    id: string,
+    payload: {
+      title?: string;
+      description?: string;
+      priceLabel?: string;
+      salesUrl?: string;
+      accessType?: 'link' | 'category';
+      accessUrl?: string;
+      linkedCategoryId?: string | null;
+      active?: boolean;
+      cover?: File | null;
+      removeCover?: boolean;
+    },
+  ): Promise<StoreProduct> {
+    const form = new FormData();
+    if (payload.title !== undefined) form.append('title', payload.title);
+    if (payload.description !== undefined) form.append('description', payload.description);
+    if (payload.priceLabel !== undefined) form.append('priceLabel', payload.priceLabel);
+    if (payload.salesUrl !== undefined) form.append('salesUrl', payload.salesUrl);
+    if (payload.accessType !== undefined) form.append('accessType', payload.accessType);
+    if (payload.accessUrl !== undefined) form.append('accessUrl', payload.accessUrl);
+    if (payload.linkedCategoryId !== undefined) {
+      form.append('linkedCategoryId', payload.linkedCategoryId || '');
+    }
+    if (payload.active !== undefined) form.append('active', String(payload.active));
+    if (payload.removeCover) form.append('removeCover', 'true');
+    if (payload.cover) form.append('cover', payload.cover);
+    return requestJson(`/api/admin/products/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    });
+  },
+
+  deleteProduct(token: string, id: string): Promise<{ ok: boolean }> {
+    return requestJson(`/api/admin/products/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  },
+
+  regenerateProductWebhookSecret(
+    token: string,
+    id: string,
+  ): Promise<{ ok: boolean; webhookSecret: string }> {
+    return requestJson(`/api/admin/products/${encodeURIComponent(id)}/regenerate-secret`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  },
+
+  toggleProductEmailAccess(
+    token: string,
+    id: string,
+    email: string,
+    action: 'grant' | 'revoke',
+  ): Promise<{ ok: boolean; unlockedEmails: string[] }> {
+    return requestJson(`/api/admin/products/${encodeURIComponent(id)}/unlock`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ email, action }),
+    });
+  },
+
+  testProductWebhook(
+    token: string,
+    id: string,
+    email: string,
+    action: 'grant' | 'revoke',
+  ): Promise<{ ok: boolean; unlockedEmails: string[] }> {
+    return requestJson(`/api/admin/products/${encodeURIComponent(id)}/test-webhook`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ email, action }),
     });
   },
 };

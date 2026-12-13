@@ -15,6 +15,7 @@ import {
   Search,
   Settings,
   ShieldAlert,
+  Store,
   Trash2,
   Upload,
   Users,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import type { AdminOverviewResponse, Category, Sticker } from '../types';
+import { AdminHomeProducts } from './AdminHomeProducts';
 import { BrandLogo } from './BrandLogo';
 import { StickerPreview } from './StickerPreview';
 
@@ -33,7 +35,7 @@ interface AdminPanelProps {
   onPreviewAsClient: () => void;
 }
 
-type AdminSection = 'upload' | 'stickers' | 'categories' | 'clients' | 'settings';
+type AdminSection = 'products' | 'upload' | 'stickers' | 'categories' | 'clients' | 'settings';
 
 interface QueuedPngFile {
   id: string;
@@ -537,12 +539,15 @@ export function AdminPanel({
   }
 
   const navItems: { id: AdminSection; label: string; shortLabel: string; icon: typeof Upload }[] = [
+    { id: 'products', label: 'Home & Produtos', shortLabel: 'Home', icon: Store },
     { id: 'upload', label: 'Subir PNGs', shortLabel: 'Subir', icon: Upload },
     { id: 'stickers', label: 'Figurinhas', shortLabel: 'Figurinhas', icon: Images },
     { id: 'categories', label: 'Categorias', shortLabel: 'Categorias', icon: FolderPlus },
     { id: 'clients', label: 'Clientes (E-mails)', shortLabel: 'Clientes', icon: Users },
     { id: 'settings', label: 'Configurações', shortLabel: 'Ajustes', icon: Settings },
   ];
+
+  const mobileNavItems = navItems.filter((item) => item.id !== 'settings');
 
   const libBackdropClass =
     libraryBackdrop === 'dark'
@@ -608,13 +613,25 @@ export function AdminPanel({
       <div className="lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#4A0D2E]/10">
         <div className="h-[52px] px-4 flex items-center justify-between gap-3">
           <BrandLogo size="sm" />
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={onPreviewAsClient}
               className="px-3 py-1.5 min-h-[36px] rounded-lg bg-[#4A0D2E] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
             >
-              Ver catálogo
+              Ver app
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection('settings')}
+              aria-label="Configurações"
+              className={`w-9 h-9 flex items-center justify-center rounded-lg cursor-pointer ${
+                section === 'settings'
+                  ? 'bg-[#F9412E]/12 text-[#F9412E]'
+                  : 'text-[#6E5A65] hover:text-[#4A0D2E]'
+              }`}
+            >
+              <Settings className="w-4 h-4" />
             </button>
             <button
               type="button"
@@ -714,7 +731,17 @@ export function AdminPanel({
 
           {loading && !overview ? (
             <div className="h-64 rounded-2xl bg-[#F2EDE7] animate-pulse" />
-          ) : !overview ? null : section === 'upload' ? (
+          ) : !overview ? null : section === 'products' ? (
+            <AdminHomeProducts
+              adminToken={adminToken}
+              homeBanner={overview.homeBanner}
+              products={overview.products}
+              categories={overview.categories}
+              webhookLogs={overview.webhookLogs}
+              onRefresh={() => loadOverview(adminToken)}
+              onNotice={showNotice}
+            />
+          ) : section === 'upload' ? (
             /* SECTION 1: UPLOAD PNG STICKERS */
             <div className="space-y-6">
               <div className="rounded-2xl bg-white border border-[#4A0D2E]/10 p-6 space-y-5">
@@ -1491,13 +1518,13 @@ export function AdminPanel({
         </main>
       </div>
 
-      {/* Mobile Fixed Bottom Navigation Bar for Admin */}
+      {/* Mobile Fixed Bottom Navigation Bar for Admin (5 primary tabs; Settings in header) */}
       <nav
         aria-label="Navegação administrativa"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#4A0D2E]/10 pb-[env(safe-area-inset-bottom)]"
       >
         <div className="grid grid-cols-5 h-[60px] items-center">
-          {navItems.map((item) => {
+          {mobileNavItems.map((item) => {
             const Icon = item.icon;
             const active = section === item.id;
             return (

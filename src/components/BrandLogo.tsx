@@ -8,8 +8,12 @@ interface BrandLogoProps {
 export function BrandLogo({ className = '', size = 'md' }: BrandLogoProps) {
   const [failed, setFailed] = useState(false);
 
-  const heightClass =
-    size === 'sm' ? 'h-8' : size === 'lg' ? 'h-12 sm:h-14' : 'h-10';
+  const sizeClass =
+    size === 'sm'
+      ? 'h-7'
+      : size === 'lg'
+        ? 'h-11 sm:h-13'
+        : 'h-9';
 
   if (failed) {
     return (
@@ -24,12 +28,16 @@ export function BrandLogo({ className = '', size = 'md' }: BrandLogoProps) {
   }
 
   return (
-    <img
-      src="/assets/aistudio/image_bb46d540.png"
-      alt="Colaê"
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-      className={`${heightClass} w-auto object-contain mix-blend-multiply select-none shrink-0 ${className}`}
-    />
+    <span
+      className={`relative inline-block overflow-hidden aspect-[847/215] select-none shrink-0 ${sizeClass} ${className}`}
+    >
+      <img
+        src="/assets/aistudio/convert_a3dda49f.webp"
+        alt="Colaê"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className="absolute max-w-none w-[157.02%] h-[232.56%] -left-[26.92%] -top-[71.63%] pointer-events-none"
+      />
+    </span>
   );
 }

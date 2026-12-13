@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'fs';
+import http from 'http';
 import multer from 'multer';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -49,15 +50,55 @@ interface ClientRecord {
   createdAt: string;
 }
 
+interface HomeBannerRecord {
+  imageUrl: string | null;
+  filename?: string | null;
+  title: string;
+  subtitle: string;
+  ctaLabel: string;
+}
+
+interface ProductRecord {
+  id: string;
+  title: string;
+  description: string;
+  priceLabel: string;
+  coverUrl: string | null;
+  coverFilename?: string | null;
+  salesUrl: string;
+  accessType: 'link' | 'category';
+  accessUrl: string;
+  linkedCategoryId: string | null;
+  webhookSecret: string;
+  unlockedEmails: string[];
+  active: boolean;
+  order: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface WebhookLogRecord {
+  id: string;
+  productId: string;
+  productTitle: string;
+  email: string;
+  action: 'grant' | 'revoke';
+  sourceEvent: string;
+  createdAt: string;
+}
+
 interface DatabaseSchema {
   adminPasswordHash: string;
   settings: {
     accessMode: 'open' | 'restricted';
     welcomeMessage: string;
   };
+  homeBanner: HomeBannerRecord;
   categories: CategoryRecord[];
   stickers: StickerRecord[];
   clients: ClientRecord[];
+  products: ProductRecord[];
+  webhookLogs: WebhookLogRecord[];
 }
 
 const DEFAULT_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'colae2026';
@@ -169,15 +210,28 @@ function createInitialDb(): DatabaseSchema {
     },
   ];
 
+function createDefaultHomeBanner(): HomeBannerRecord {
+  return {
+    imageUrl: null,
+    filename: null,
+    title: 'Figurinhas para Stories',
+    subtitle: 'Copie figurinhas em PNG transparente em um clique e cole direto nos seus Stories.',
+    ctaLabel: 'Abrir figurinhas',
+  };
+}
+
   return {
     adminPasswordHash: bcrypt.hashSync(DEFAULT_ADMIN_PASSWORD, 10),
     settings: {
       accessMode: 'open',
       welcomeMessage: 'Toque em qualquer figurinha para copiar em PNG transparente e colar direto nos seus Stories.',
     },
+    homeBanner: createDefaultHomeBanner(),
     categories,
     stickers,
     clients,
+    products: [],
+    webhookLogs: [],
   };
 }
 
@@ -189,7 +243,40 @@ function loadDb(): DatabaseSchema {
   }
   try {
     const raw = fs.readFileSync(DB_PATH, 'utf-8');
-    return JSON.parse(raw) as DatabaseSchema;
+    const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
+    const hydrated: DatabaseSchema = {
+      adminPasswordHash:
+        typeof parsed.adminPasswordHash === 'string' && parsed.adminPasswordHash
+          ? parsed.adminPasswordHash
+          : bcrypt.hashSync(DEFAULT_ADMIN_PASSWORD, 10),
+      settings: parsed.settings ?? {
+        accessMode: 'open',
+        welcomeMessage: 'Toque em qualquer figurinha para copiar em PNG transparente e colar direto nos seus Stories.',
+      },
+      homeBanner: parsed.homeBanner
+        ? {
+            imageUrl: parsed.homeBanner.imageUrl ?? null,
+            filename: parsed.homeBanner.filename ?? null,
+            title: parsed.homeBanner.title || 'Figurinhas para Stories',
+            subtitle:
+              parsed.homeBanner.subtitle ||
+              'Copie figurinhas em PNG transparente em um clique e cole direto nos seus Stories.',
+            ctaLabel: parsed.homeBanner.ctaLabel || 'Abrir figurinhas',
+          }
+        : {
+            imageUrl: null,
+            filename: null,
+            title: 'Figurinhas para Stories',
+            subtitle: 'Copie figurinhas em PNG transparente em um clique e cole direto nos seus Stories.',
+            ctaLabel: 'Abrir figurinhas',
+          },
+      categories: Array.isArray(parsed.categories) ? parsed.categories : [],
+      stickers: Array.isArray(parsed.stickers) ? parsed.stickers : [],
+      clients: Array.isArray(parsed.clients) ? parsed.clients : [],
+      products: Array.isArray(parsed.products) ? parsed.products : [],
+      webhookLogs: Array.isArray(parsed.webhookLogs) ? parsed.webhookLogs : [],
+    };
+    return hydrated;
   } catch {
     const fallback = createInitialDb();
     saveDb(fallback);
@@ -256,6 +343,208 @@ function isPngBuffer(buf: Buffer): boolean {
   );
 }
 
+// Validate image magic bytes for PNG, JPEG, or WebP (used for banners and product covers)
+function detectImageFormat(buf: Buffer): { ext: string; mime: string } | null {
+  if (isPngBuffer(buf)) return { ext: '.png', mime: 'image/png' };
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { ext: '.jpg', mime: 'image/jpeg' };
+  }
+  if (
+    buf.length >= 12 &&
+    buf.toString('ascii', 0, 4) === 'RIFF' &&
+    buf.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    return { ext: '.webp', mime: 'image/webp' };
+  }
+  return null;
+}
+
+// Safely remove an uploaded file confined strictly inside UPLOADS_DIR
+function removeUploadFile(filename?: string | null): void {
+  if (!filename) return;
+  const safeBase = path.basename(filename);
+  const resolved = path.resolve(UPLOADS_DIR, safeBase);
+  if (!resolved.startsWith(UPLOADS_DIR + path.sep)) return;
+  if (fs.existsSync(resolved)) {
+    fs.unlinkSync(resolved);
+  }
+}
+
+// Strict external URL validator (allows only http: and https:)
+function sanitizeExternalUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 600) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function safeTokenCompare(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length || a.length === 0) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+// Extract buyer email from common Brazilian checkout webhook payloads (Kiwify, Hotmart, Cakto, Kirvano, Eduzz, generic)
+function extractWebhookEmail(body: Record<string, unknown>): string | null {
+  const getNested = (obj: unknown, pathKeys: string[]): unknown => {
+    let curr = obj;
+    for (const key of pathKeys) {
+      if (!curr || typeof curr !== 'object') return undefined;
+      curr = (curr as Record<string, unknown>)[key];
+    }
+    return curr;
+  };
+
+  const candidatePaths: string[][] = [
+    ['email'],
+    ['customer_email'],
+    ['buyer_email'],
+    ['customer', 'email'],
+    ['Customer', 'email'],
+    ['buyer', 'email'],
+    ['client', 'email'],
+    ['data', 'buyer', 'email'],
+    ['data', 'customer', 'email'],
+    ['data', 'Customer', 'email'],
+    ['data', 'email'],
+    ['order', 'customer', 'email'],
+    ['order', 'Customer', 'email'],
+    ['sale', 'customer', 'email'],
+    ['payload', 'email'],
+  ];
+
+  for (const keys of candidatePaths) {
+    const val = getNested(body, keys);
+    if (typeof val === 'string' && isValidEmail(val)) {
+      return val.trim().toLowerCase();
+    }
+  }
+  return null;
+}
+
+function resolveWebhookAction(body: Record<string, unknown>): {
+  action: 'grant' | 'revoke' | 'ignore';
+  sourceEvent: string;
+} {
+  const dataObj = body.data && typeof body.data === 'object' ? (body.data as Record<string, unknown>) : undefined;
+  const rawParts = [
+    body.action,
+    body.event,
+    body.webhook_event_type,
+    body.order_status,
+    body.status,
+    dataObj?.status,
+    dataObj?.purchase && typeof dataObj.purchase === 'object'
+      ? (dataObj.purchase as Record<string, unknown>).status
+      : undefined,
+  ]
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .map((v) => v.trim());
+
+  const combined = rawParts.join(' ').toLowerCase();
+  const sourceEvent = rawParts[0] || 'purchase_approved';
+
+  if (!combined) {
+    // Minimal payload like { "email": "cliente@exemplo.com" } defaults to granting access
+    return { action: 'grant', sourceEvent: 'purchase_approved' };
+  }
+
+  const revokeKeywords = [
+    'revoke',
+    'refund',
+    'refunded',
+    'chargeback',
+    'chargedback',
+    'canceled',
+    'cancelled',
+    'cancelado',
+    'reembolso',
+    'reembolsado',
+    'expired',
+    'dispute',
+    'subscription_canceled',
+  ];
+  if (revokeKeywords.some((kw) => combined.includes(kw))) {
+    return { action: 'revoke', sourceEvent };
+  }
+
+  const grantKeywords = [
+    'grant',
+    'paid',
+    'approved',
+    'aprovado',
+    'aprovada',
+    'complete',
+    'completed',
+    'order_approved',
+    'purchase_approved',
+    'purchase_complete',
+    'active',
+    'authorized',
+    'succeeded',
+    'pix_paid',
+  ];
+  if (grantKeywords.some((kw) => combined.includes(kw))) {
+    return { action: 'grant', sourceEvent };
+  }
+
+  return { action: 'ignore', sourceEvent };
+}
+
+function applyProductAccessChange(
+  product: ProductRecord,
+  email: string,
+  action: 'grant' | 'revoke',
+  sourceEvent: string,
+): void {
+  const normalized = email.trim().toLowerCase();
+  const now = new Date().toISOString();
+
+  if (action === 'grant') {
+    if (!product.unlockedEmails.includes(normalized)) {
+      product.unlockedEmails.unshift(normalized);
+    }
+    // Also ensure buyer email is registered & authorized to sign in
+    const existingClient = db.clients.find((c) => c.email.toLowerCase() === normalized);
+    if (existingClient) {
+      existingClient.authorized = true;
+    } else {
+      db.clients.unshift({
+        id: `cli-${crypto.randomUUID().slice(0, 8)}`,
+        email: normalized,
+        authorized: true,
+        accessCount: 0,
+        lastAccessAt: null,
+        createdAt: now,
+      });
+    }
+  } else {
+    product.unlockedEmails = product.unlockedEmails.filter((e) => e !== normalized);
+  }
+
+  product.updatedAt = now;
+  db.webhookLogs.unshift({
+    id: `whl-${crypto.randomUUID().slice(0, 8)}`,
+    productId: product.id,
+    productTitle: product.title,
+    email: normalized,
+    action,
+    sourceEvent: sourceEvent.slice(0, 80),
+    createdAt: now,
+  });
+  if (db.webhookLogs.length > 30) {
+    db.webhookLogs = db.webhookLogs.slice(0, 30);
+  }
+  saveDb(db);
+}
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
@@ -272,19 +561,43 @@ const upload = multer({
   },
 });
 
+const mediaUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 6 * 1024 * 1024, // 6MB max for banner / cover
+    files: 1,
+  },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const allowedMimes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
+    const allowedExts = ['.png', '.jpg', '.jpeg', '.webp'];
+    if (allowedMimes.includes(file.mimetype) || allowedExts.includes(ext)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Envie uma imagem PNG, JPG ou WebP.'));
+    }
+  },
+});
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
 
-  // Serve uploaded PNG stickers cleanly with PNG content-type & caching
+  // Serve uploaded PNG stickers, banners, and covers cleanly with proper MIME & nosniff
   app.use(
     '/uploads',
     express.static(UPLOADS_DIR, {
       setHeaders: (res, filePath) => {
-        if (filePath.endsWith('.png')) {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        const lower = filePath.toLowerCase();
+        if (lower.endsWith('.png')) {
           res.setHeader('Content-Type', 'image/png');
-          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
+          res.setHeader('Content-Type', 'image/jpeg');
+        } else if (lower.endsWith('.webp')) {
+          res.setHeader('Content-Type', 'image/webp');
         }
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       },
     }),
   );
@@ -355,9 +668,9 @@ async function startServer() {
   app.get('/api/catalog', (req, res) => {
     const adminToken = getBearerToken(req);
     const isAdmin = isValidAdminToken(adminToken);
+    const clientEmail = String(req.headers['x-client-email'] || '').trim().toLowerCase();
 
     if (!isAdmin) {
-      const clientEmail = String(req.headers['x-client-email'] || '').trim().toLowerCase();
       if (!isValidEmail(clientEmail)) {
         res.status(401).json({ error: 'Informe seu e-mail para acessar as figurinhas.' });
         return;
@@ -374,10 +687,39 @@ async function startServer() {
     }
 
     const sortedCategories = [...db.categories].sort((a, b) => a.order - b.order);
+    const clientProducts = [...db.products]
+      .filter((p) => p.active)
+      .sort((a, b) => a.order - b.order)
+      .map((p) => {
+        const unlocked =
+          Boolean(clientEmail && p.unlockedEmails.includes(clientEmail)) ||
+          (isAdmin && !isValidEmail(clientEmail));
+        return {
+          id: p.id,
+          title: p.title,
+          description: p.description,
+          priceLabel: p.priceLabel,
+          coverUrl: p.coverUrl,
+          salesUrl: p.salesUrl,
+          accessType: p.accessType,
+          accessUrl: unlocked ? p.accessUrl : undefined,
+          linkedCategoryId: p.linkedCategoryId,
+          unlocked,
+          order: p.order,
+        };
+      });
+
     res.json({
       categories: sortedCategories,
       stickers: db.stickers,
       settings: db.settings,
+      homeBanner: {
+        imageUrl: db.homeBanner.imageUrl,
+        title: db.homeBanner.title,
+        subtitle: db.homeBanner.subtitle,
+        ctaLabel: db.homeBanner.ctaLabel,
+      },
+      products: clientProducts,
     });
   });
 
@@ -422,18 +764,28 @@ async function startServer() {
   // Admin overview
   app.get('/api/admin/overview', requireAdmin, (_req, res) => {
     const sortedCategories = [...db.categories].sort((a, b) => a.order - b.order);
+    const sortedProducts = [...db.products].sort((a, b) => a.order - b.order);
     const totalCopies = db.stickers.reduce((acc, s) => acc + (s.copyCount || 0), 0);
     res.json({
       categories: sortedCategories,
       stickers: db.stickers,
       clients: db.clients,
       settings: db.settings,
+      homeBanner: {
+        imageUrl: db.homeBanner.imageUrl,
+        title: db.homeBanner.title,
+        subtitle: db.homeBanner.subtitle,
+        ctaLabel: db.homeBanner.ctaLabel,
+      },
+      products: sortedProducts.map(({ coverFilename: _unused, ...rest }) => rest),
+      webhookLogs: db.webhookLogs,
       stats: {
         totalStickers: db.stickers.length,
         totalCategories: db.categories.length,
         totalCopies,
         totalClients: db.clients.length,
         authorizedClients: db.clients.filter((c) => c.authorized).length,
+        totalProducts: db.products.length,
       },
     });
   });
@@ -718,11 +1070,372 @@ async function startServer() {
     res.json({ ok: true, settings: db.settings });
   });
 
+  // Admin: Home Banner (fixed first banner for Figurinhas)
+  app.patch('/api/admin/home-banner', requireAdmin, (req, res) => {
+    mediaUpload.single('image')(req, res, (err: unknown) => {
+      if (err) {
+        const message = err instanceof Error ? err.message : 'Erro ao processar imagem do banner.';
+        res.status(400).json({ error: message });
+        return;
+      }
+
+      if (typeof req.body?.title === 'string') {
+        const title = req.body.title.trim().slice(0, 80);
+        if (title) db.homeBanner.title = title;
+      }
+      if (typeof req.body?.subtitle === 'string') {
+        db.homeBanner.subtitle = req.body.subtitle.trim().slice(0, 180);
+      }
+      if (typeof req.body?.ctaLabel === 'string') {
+        const cta = req.body.ctaLabel.trim().slice(0, 40);
+        if (cta) db.homeBanner.ctaLabel = cta;
+      }
+
+      if (req.body?.removeImage === 'true' || req.body?.removeImage === true) {
+        removeUploadFile(db.homeBanner.filename);
+        db.homeBanner.filename = null;
+        db.homeBanner.imageUrl = null;
+      }
+
+      if (req.file) {
+        const fmt = detectImageFormat(req.file.buffer);
+        if (!fmt) {
+          res.status(400).json({ error: 'Arquivo inválido. Envie uma imagem PNG, JPG ou WebP real.' });
+          return;
+        }
+        removeUploadFile(db.homeBanner.filename);
+        const filename = `banner-${crypto.randomUUID().slice(0, 10)}${fmt.ext}`;
+        fs.writeFileSync(path.join(UPLOADS_DIR, filename), req.file.buffer);
+        db.homeBanner.filename = filename;
+        db.homeBanner.imageUrl = `/uploads/${filename}`;
+      }
+
+      saveDb(db);
+      res.json({
+        ok: true,
+        homeBanner: {
+          imageUrl: db.homeBanner.imageUrl,
+          title: db.homeBanner.title,
+          subtitle: db.homeBanner.subtitle,
+          ctaLabel: db.homeBanner.ctaLabel,
+        },
+      });
+    });
+  });
+
+  // Admin: Products CRUD + Webhook Management
+  app.post('/api/admin/products', requireAdmin, (req, res) => {
+    mediaUpload.single('cover')(req, res, (err: unknown) => {
+      if (err) {
+        const message = err instanceof Error ? err.message : 'Erro ao processar capa do produto.';
+        res.status(400).json({ error: message });
+        return;
+      }
+
+      const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+      const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
+      const priceLabel = typeof req.body?.priceLabel === 'string' ? req.body.priceLabel.trim().slice(0, 30) : '';
+      const salesUrl = sanitizeExternalUrl(req.body?.salesUrl);
+      const accessType: 'link' | 'category' = req.body?.accessType === 'category' ? 'category' : 'link';
+      const rawAccessUrl = typeof req.body?.accessUrl === 'string' ? req.body.accessUrl.trim() : '';
+      const linkedCategoryId =
+        typeof req.body?.linkedCategoryId === 'string' && req.body.linkedCategoryId.trim()
+          ? req.body.linkedCategoryId.trim()
+          : null;
+
+      if (title.length < 2 || title.length > 80) {
+        res.status(400).json({ error: 'O nome do produto deve ter entre 2 e 80 caracteres.' });
+        return;
+      }
+      if (!salesUrl) {
+        res.status(400).json({ error: 'Informe um link válido (https://...) para a página de vendas.' });
+        return;
+      }
+
+      let accessUrl = '';
+      if (accessType === 'link') {
+        if (rawAccessUrl) {
+          const validAccess = sanitizeExternalUrl(rawAccessUrl);
+          if (!validAccess) {
+            res.status(400).json({ error: 'O link de acesso liberado deve começar com http:// ou https://.' });
+            return;
+          }
+          accessUrl = validAccess;
+        }
+      } else if (!linkedCategoryId || !db.categories.some((c) => c.id === linkedCategoryId)) {
+        res.status(400).json({ error: 'Selecione uma categoria válida para liberar após a compra.' });
+        return;
+      }
+
+      let coverUrl: string | null = null;
+      let coverFilename: string | null = null;
+      if (req.file) {
+        const fmt = detectImageFormat(req.file.buffer);
+        if (!fmt) {
+          res.status(400).json({ error: 'Capa inválida. Envie uma imagem PNG, JPG ou WebP real.' });
+          return;
+        }
+        coverFilename = `prod-${crypto.randomUUID().slice(0, 10)}${fmt.ext}`;
+        fs.writeFileSync(path.join(UPLOADS_DIR, coverFilename), req.file.buffer);
+        coverUrl = `/uploads/${coverFilename}`;
+      }
+
+      const now = new Date().toISOString();
+      const maxOrder = db.products.reduce((max, p) => Math.max(max, p.order), 0);
+      const record: ProductRecord = {
+        id: `prod-${crypto.randomUUID().slice(0, 8)}`,
+        title,
+        description: description.slice(0, 180),
+        priceLabel,
+        coverUrl,
+        coverFilename,
+        salesUrl,
+        accessType,
+        accessUrl,
+        linkedCategoryId: accessType === 'category' ? linkedCategoryId : null,
+        webhookSecret: crypto.randomBytes(20).toString('hex'),
+        unlockedEmails: [],
+        active: true,
+        order: maxOrder + 1,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      db.products.push(record);
+      saveDb(db);
+      const { coverFilename: _unused, ...publicRecord } = record;
+      res.status(201).json(publicRecord);
+    });
+  });
+
+  app.patch('/api/admin/products/:id', requireAdmin, (req, res) => {
+    mediaUpload.single('cover')(req, res, (err: unknown) => {
+      if (err) {
+        const message = err instanceof Error ? err.message : 'Erro ao processar capa do produto.';
+        res.status(400).json({ error: message });
+        return;
+      }
+
+      const product = db.products.find((p) => p.id === req.params.id);
+      if (!product) {
+        res.status(404).json({ error: 'Produto não encontrado.' });
+        return;
+      }
+
+      if (typeof req.body?.title === 'string') {
+        const title = req.body.title.trim();
+        if (title.length < 2 || title.length > 80) {
+          res.status(400).json({ error: 'O nome do produto deve ter entre 2 e 80 caracteres.' });
+          return;
+        }
+        product.title = title;
+      }
+      if (typeof req.body?.description === 'string') {
+        product.description = req.body.description.trim().slice(0, 180);
+      }
+      if (typeof req.body?.priceLabel === 'string') {
+        product.priceLabel = req.body.priceLabel.trim().slice(0, 30);
+      }
+      if (typeof req.body?.salesUrl === 'string') {
+        const validSales = sanitizeExternalUrl(req.body.salesUrl);
+        if (!validSales) {
+          res.status(400).json({ error: 'Informe um link válido (https://...) para a página de vendas.' });
+          return;
+        }
+        product.salesUrl = validSales;
+      }
+      if (req.body?.accessType === 'link' || req.body?.accessType === 'category') {
+        product.accessType = req.body.accessType;
+      }
+      if (typeof req.body?.accessUrl === 'string') {
+        const trimmed = req.body.accessUrl.trim();
+        if (!trimmed) {
+          product.accessUrl = '';
+        } else {
+          const validAccess = sanitizeExternalUrl(trimmed);
+          if (!validAccess) {
+            res.status(400).json({ error: 'O link de acesso liberado deve começar com http:// ou https://.' });
+            return;
+          }
+          product.accessUrl = validAccess;
+        }
+      }
+      if (typeof req.body?.linkedCategoryId === 'string') {
+        const catId = req.body.linkedCategoryId.trim();
+        product.linkedCategoryId = catId && db.categories.some((c) => c.id === catId) ? catId : null;
+      }
+      if (req.body?.active === 'true' || req.body?.active === true) {
+        product.active = true;
+      } else if (req.body?.active === 'false' || req.body?.active === false) {
+        product.active = false;
+      }
+      if (req.body?.removeCover === 'true' || req.body?.removeCover === true) {
+        removeUploadFile(product.coverFilename);
+        product.coverFilename = null;
+        product.coverUrl = null;
+      }
+      if (req.file) {
+        const fmt = detectImageFormat(req.file.buffer);
+        if (!fmt) {
+          res.status(400).json({ error: 'Capa inválida. Envie uma imagem PNG, JPG ou WebP real.' });
+          return;
+        }
+        removeUploadFile(product.coverFilename);
+        const coverFilename = `prod-${crypto.randomUUID().slice(0, 10)}${fmt.ext}`;
+        fs.writeFileSync(path.join(UPLOADS_DIR, coverFilename), req.file.buffer);
+        product.coverFilename = coverFilename;
+        product.coverUrl = `/uploads/${coverFilename}`;
+      }
+
+      product.updatedAt = new Date().toISOString();
+      saveDb(db);
+      const { coverFilename: _unused, ...publicRecord } = product;
+      res.json(publicRecord);
+    });
+  });
+
+  app.delete('/api/admin/products/:id', requireAdmin, (req, res) => {
+    const idx = db.products.findIndex((p) => p.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Produto não encontrado.' });
+      return;
+    }
+    const [removed] = db.products.splice(idx, 1);
+    removeUploadFile(removed.coverFilename);
+    saveDb(db);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/products/:id/regenerate-secret', requireAdmin, (req, res) => {
+    const product = db.products.find((p) => p.id === req.params.id);
+    if (!product) {
+      res.status(404).json({ error: 'Produto não encontrado.' });
+      return;
+    }
+    product.webhookSecret = crypto.randomBytes(20).toString('hex');
+    product.updatedAt = new Date().toISOString();
+    saveDb(db);
+    res.json({ ok: true, webhookSecret: product.webhookSecret });
+  });
+
+  app.post('/api/admin/products/:id/unlock', requireAdmin, (req, res) => {
+    const product = db.products.find((p) => p.id === req.params.id);
+    if (!product) {
+      res.status(404).json({ error: 'Produto não encontrado.' });
+      return;
+    }
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const action: 'grant' | 'revoke' = req.body?.action === 'revoke' ? 'revoke' : 'grant';
+    if (!isValidEmail(email)) {
+      res.status(400).json({ error: 'Digite um endereço de e-mail válido.' });
+      return;
+    }
+    applyProductAccessChange(product, email, action, action === 'grant' ? 'manual_admin' : 'manual_revoke');
+    res.json({ ok: true, unlockedEmails: product.unlockedEmails });
+  });
+
+  app.post('/api/admin/products/:id/test-webhook', requireAdmin, (req, res) => {
+    const product = db.products.find((p) => p.id === req.params.id);
+    if (!product) {
+      res.status(404).json({ error: 'Produto não encontrado.' });
+      return;
+    }
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const action: 'grant' | 'revoke' = req.body?.action === 'revoke' ? 'revoke' : 'grant';
+    if (!isValidEmail(email)) {
+      res.status(400).json({ error: 'Informe um e-mail válido para simular o webhook.' });
+      return;
+    }
+    applyProductAccessChange(
+      product,
+      email,
+      action,
+      action === 'grant' ? 'teste_compra_aprovada' : 'teste_reembolso',
+    );
+    res.json({ ok: true, unlockedEmails: product.unlockedEmails });
+  });
+
+  // Public Webhook Receiver (authenticated per-product via webhookSecret)
+  app.post('/api/webhooks/products/:productId', (req, res) => {
+    const product = db.products.find((p) => p.id === req.params.productId);
+    if (!product) {
+      res.status(404).json({ error: 'Produto não encontrado.' });
+      return;
+    }
+
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const queryToken = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+    const headerToken = String(
+      req.headers['x-webhook-token'] ||
+        req.headers['x-hotmart-hottok'] ||
+        getBearerToken(req) ||
+        '',
+    ).trim();
+    const bodyToken =
+      typeof body.token === 'string'
+        ? body.token.trim()
+        : typeof body.hottok === 'string'
+          ? body.hottok.trim()
+          : '';
+    const providedToken = queryToken || headerToken || bodyToken;
+
+    if (!safeTokenCompare(providedToken, product.webhookSecret)) {
+      res.status(401).json({ error: 'Token do webhook inválido ou ausente.' });
+      return;
+    }
+
+    const email = extractWebhookEmail(body);
+    if (!email) {
+      res.status(400).json({ error: 'Não foi possível identificar um e-mail válido no payload do webhook.' });
+      return;
+    }
+
+    const { action, sourceEvent } = resolveWebhookAction(body);
+    if (action === 'ignore') {
+      res.json({ ok: true, ignored: true, event: sourceEvent });
+      return;
+    }
+
+    applyProductAccessChange(product, email, action, sourceEvent);
+    res.json({
+      ok: true,
+      productId: product.id,
+      email,
+      action,
+      event: sourceEvent,
+    });
+  });
+
+  const httpServer = http.createServer(app);
+
   // Mount Vite dev middleware in development or static dist in production
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
+    process.env.DISABLE_HMR = 'true';
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      plugins: [
+        {
+          name: 'disable-hmr-client-ws',
+          enforce: 'post',
+          transform(code, id) {
+            if (id.includes('vite/dist/client/client.mjs') || id.includes('@vite/client')) {
+              return {
+                code: code.replace(
+                  'transport.connect(createHMRHandler(handleMessage));',
+                  '/* HMR WebSocket disabled */',
+                ),
+                map: null,
+              };
+            }
+            return null;
+          },
+        },
+      ],
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -735,7 +1448,7 @@ async function startServer() {
   }
 
   const port = Number(process.env.PORT) || 3000;
-  app.listen(port, '0.0.0.0', () => {
+  httpServer.listen(port, '0.0.0.0', () => {
     console.log(`Colaê server listening on http://0.0.0.0:${port}`);
   });
 }

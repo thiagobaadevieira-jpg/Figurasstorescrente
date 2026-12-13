@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#FCFBF9" />
+  <!-- Back coral sticker -->
+  <rect x="108" y="108" width="212" height="212" rx="48" fill="#FA4E3C" />
+  <rect x="108" y="108" width="212" height="212" rx="48" fill="url(#backGrad)" />
+  <!-- Front coral sticker with peeled corner -->
+  <path
+    d="M192 176 H356 C382.5 176 404 197.5 404 224 V316 C404 334 394 348 378 364 L344 396 C332 406 318 412 298 412 H240 C213.5 412 192 390.5 192 364 V224 C192 197.5 213.5 176 240 176 Z"
+    fill="url(#frontGrad)"
+  />
+  <!-- Deep plum underside revealed by peel -->
+  <path
+    d="M294 412 H356 C382.5 412 404 390.5 404 364 V312 C384 352 346 392 294 412 Z"
+    fill="#4A0D2E"
+  />
+  <!-- Curled white sticker peel highlight -->
+  <path
+    d="M294 412 C310 384 324 352 348 336 C370 322 392 320 404 312 C398 352 356 398 294 412 Z"
+    fill="#FFF7F2"
+  />
+  <defs>
+    <linearGradient id="backGrad" x1="108" y1="108" x2="320" y2="320" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FF6B57" />
+      <stop offset="1" stop-color="#E53524" />
+    </linearGradient>
+    <linearGradient id="frontGrad" x1="192" y1="176" x2="390" y2="396" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FF5E4A" />
+      <stop offset="1" stop-color="#F9412E" />
+    </linearGradient>
+  </defs>
+</svg>

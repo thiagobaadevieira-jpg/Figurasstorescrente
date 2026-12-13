@@ -3,6 +3,7 @@ import { api } from './api';
 import { AdminPanel } from './components/AdminPanel';
 import { ClientCatalog } from './components/ClientCatalog';
 import { ClientLogin } from './components/ClientLogin';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 const CLIENT_EMAIL_KEY = 'colae_client_email_v1';
 const ADMIN_TOKEN_KEY = 'colae_admin_token_v1';
@@ -101,38 +102,44 @@ export default function App() {
 
   if (view === 'admin') {
     return (
-      <AdminPanel
-        adminToken={adminToken}
-        onAuthenticated={handleAdminAuthenticated}
-        onLogout={handleAdminLogout}
-        onExitToClient={() => navigateTo(clientEmail ? 'client-catalog' : 'client-login')}
-        onPreviewAsClient={() => {
-          setIsAdminPreview(true);
-          navigateTo('client-catalog');
-        }}
-      />
+      <>
+        <AdminPanel
+          adminToken={adminToken}
+          onAuthenticated={handleAdminAuthenticated}
+          onLogout={handleAdminLogout}
+          onExitToClient={() => navigateTo(clientEmail ? 'client-catalog' : 'client-login')}
+          onPreviewAsClient={() => {
+            setIsAdminPreview(true);
+            navigateTo('client-catalog');
+          }}
+        />
+        <OfflineIndicator />
+      </>
     );
   }
 
   if (view === 'client-catalog' && (clientEmail || (isAdminPreview && adminToken))) {
     return (
-      <ClientCatalog
-        clientEmail={clientEmail || 'Prévia do Administrador'}
-        isAdminPreview={isAdminPreview && Boolean(adminToken)}
-        adminToken={adminToken}
-        onLogout={handleClientLogout}
-        onOpenAdmin={() => {
-          setIsAdminPreview(false);
-          navigateTo('admin');
-        }}
-      />
+      <>
+        <ClientCatalog
+          clientEmail={clientEmail || 'Prévia do Administrador'}
+          isAdminPreview={isAdminPreview && Boolean(adminToken)}
+          adminToken={adminToken}
+          onLogout={handleClientLogout}
+          onOpenAdmin={() => {
+            setIsAdminPreview(false);
+            navigateTo('admin');
+          }}
+        />
+        <OfflineIndicator />
+      </>
     );
   }
 
   return (
-    <ClientLogin
-      onSuccess={handleClientSuccess}
-      onOpenAdmin={() => navigateTo('admin')}
-    />
+    <>
+      <ClientLogin onSuccess={handleClientSuccess} />
+      <OfflineIndicator />
+    </>
   );
 }
