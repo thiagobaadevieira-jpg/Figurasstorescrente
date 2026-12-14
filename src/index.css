@@ -83,3 +83,11 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+@media (hover: none) and (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}

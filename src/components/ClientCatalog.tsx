@@ -353,7 +353,7 @@ export function ClientCatalog({
             <div className="mt-2.5 px-1">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-sm font-medium text-[#2C081C] truncate">{sticker.title}</p>
-                <span className="text-xs text-[#8A7580] tabular-nums shrink-0">Copiar em PNG</span>
+
               </div>
               {showCategoryMeta && (
                 <p className="text-xs text-[#7A6671] truncate mt-0.5">
@@ -980,7 +980,7 @@ export function ClientCatalog({
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                 {filteredCategories.map((category) => {
                   const catStickers = stickersByCategory.get(category.id) || [];
-                  const previewItems = catStickers.slice(0, 4);
+                  const previewItems = catStickers.slice(0, 8);
 
                   return (
                     <button
@@ -993,7 +993,7 @@ export function ClientCatalog({
                       className="group text-left rounded-2xl bg-white border border-[#4A0D2E]/10 hover:border-[#F9412E]/50 transition-all duration-200 overflow-hidden flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E]"
                     >
                       {/* Dark preview collage showing actual PNG stickers inside this category */}
-                      <div className="h-44 sm:h-48 w-full bg-[#1E121A] p-4 grid grid-cols-4 gap-2.5 items-center">
+                      <div className="h-44 sm:h-48 w-full bg-[#1E121A] p-4 grid grid-cols-4 grid-rows-2 gap-2 items-center">
                         {previewItems.length > 0 ? (
                           previewItems.map((sticker) => (
                             <div
