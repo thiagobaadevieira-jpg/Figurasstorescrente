@@ -19,6 +19,8 @@ fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 interface CategoryRecord {
   id: string;
+  coverUrl?: string | null;
+  coverFilename?: string | null;
   name: string;
   slug: string;
   description: string;
@@ -510,7 +512,7 @@ export async function startServer() {
     try {
       if(!mediaAllowed(req)) return res.sendStatus(401)
       const active=await readStore()
-      if(![active.homeBanner.filename,...active.products.filter(p=>p.active).map(p=>p.coverFilename),...active.stickers.map(s=>s.filename)].includes(file)) return res.sendStatus(404)
+      if(![active.homeBanner.filename,...active.products.filter(p=>p.active).map(p=>p.coverFilename),...active.categories.map(c=>c.coverFilename),...active.stickers.map(s=>s.filename)].includes(file)) return res.sendStatus(404)
       const bytes=await downloadMedia(file)
       if(!bytes) return res.sendStatus(404)
       const thumb=req.path.startsWith('/preview/')
@@ -770,6 +772,28 @@ export async function startServer() {
     db.categories.push(category);
     saveDb(db);
     res.status(201).json(category);
+  });
+
+  app.patch('/api/admin/categories/:id/cover', requireAdmin, (req, res) => {
+    mediaUpload.single('cover')(req,res,(err:unknown)=>{
+      if(err) return res.status(400).json({error:'Arquivo acima do limite de 6 MB.'});
+      const category=db.categories.find(c=>c.id===req.params.id);
+      if(!category) return res.sendStatus(404);
+      if(req.body?.removeCover==='true'){
+        removeUploadFile(category.coverFilename);
+        category.coverFilename=null;category.coverUrl=null;
+      }
+      if(req.file){
+        const fmt=detectImageFormat(req.file.buffer);
+        if(!fmt) return res.status(400).json({error:'Envie uma imagem PNG, JPG ou WebP válida.'});
+        const filename='category-'+crypto.randomUUID().slice(0,10)+fmt.ext;
+        fs.writeFileSync(path.join(UPLOADS_DIR,filename),req.file.buffer);
+        removeUploadFile(category.coverFilename);
+        category.coverFilename=filename;
+        category.coverUrl='/uploads/'+filename;
+      }
+      category.updatedAt=new Date().toISOString();saveDb(db);res.json(category);
+    });
   });
 
   app.patch('/api/admin/categories/:id', requireAdmin, (req, res) => {

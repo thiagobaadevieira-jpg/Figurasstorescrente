@@ -104,7 +104,7 @@ export async function persist(before:DatabaseSchema,after:DatabaseSchema,order?:
 const storage='https://gahyugxpiquwjldfyail.supabase.co/storage/v1'
 export async function syncMedia(jwt:string,before:DatabaseSchema|undefined,after:DatabaseSchema,dir:string){
   const headers={apikey:'sb_publishable_VrrAq99zIneXjqqmJS1grw_oNJl_CZB',Authorization:'Bearer '+jwt}
-  const files=(db?:DatabaseSchema)=>new Set(db?[db.homeBanner.filename,...db.products.map(p=>p.coverFilename),...db.stickers.map(s=>s.filename)].filter((v):v is string=>!!v && /^[\w-]+\.(png|jpg|jpeg|webp|avif)$/i.test(v)):[])
+  const files=(db?:DatabaseSchema)=>new Set(db?[db.homeBanner.filename,...db.products.map(p=>p.coverFilename),...db.categories.map(c=>c.coverFilename),...db.stickers.map(s=>s.filename)].filter((v):v is string=>!!v && /^[\w-]+\.(png|jpg|jpeg|webp|avif)$/i.test(v)):[])
   const old=files(before)
   const added=[...files(after)].filter(file=>!old.has(file))
   if(!added.length && before) return
@@ -123,7 +123,7 @@ export async function syncMedia(jwt:string,before:DatabaseSchema|undefined,after
       continue
     }
     const type=file.endsWith('.avif')?'image/avif':file.endsWith('.png')?'image/png':file.endsWith('.webp')?'image/webp':'image/jpeg'
-    const upload=await fetch(object,{method:'POST',headers:{...headers,'Content-Type':type},body:fs.readFileSync(path),signal:AbortSignal.timeout(30000)})
+    const upload=await fetch(object,{method:'POST',headers:{...headers,'Content-Type':type,'x-upsert':'true'},body:fs.readFileSync(path),signal:AbortSignal.timeout(30000)})
     if(!upload.ok) throw Error('Storage upload')
     if(process.env.VERCEL) await cacheMedia(file,fs.readFileSync(path))
   }
@@ -152,7 +152,7 @@ export async function downloadMedia(file:string){
 }
 
 export async function cacheMedia(file:string,bytes:Buffer){
-  await sql`insert into colae.preview_media_cache(filename,content) values (${file},${bytes}) on conflict do nothing`
+  await sql`insert into colae.preview_media_cache(filename,content) values (${file},${bytes}) on conflict (filename) do update set content=excluded.content`
 }
 
 // nextval is never rolled back or reused, even if an upload fails.

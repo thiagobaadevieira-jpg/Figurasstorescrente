@@ -147,6 +147,15 @@ export const api = {
     });
   },
 
+  updateCategoryCover(token:string,id:string,file?:File,remove=false):Promise<Category>{
+    const body=new FormData();
+    if(file) body.append('cover',file);
+    if(remove) body.append('removeCover','true');
+    return requestJson('/api/admin/categories/'+encodeURIComponent(id)+'/cover',{
+      method:'PATCH',headers:{Authorization:'Bearer '+token},body
+    });
+  },
+
   deleteCategory(token: string, id: string): Promise<{ ok: boolean; removedStickers: number }> {
     return requestJson(`/api/admin/categories/${encodeURIComponent(id)}`, {
       method: 'DELETE',

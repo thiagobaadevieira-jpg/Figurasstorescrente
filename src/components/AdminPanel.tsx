@@ -134,6 +134,7 @@ export function AdminPanel({
   const [confirmDeleteStickerId, setConfirmDeleteStickerId] = useState<string | null>(null);
 
   // Categories state
+  const [coverBusy,setCoverBusy]=useState<string|null>(null);
   const [newCatName, setNewCatName] = useState('');
   const [newCatDesc, setNewCatDesc] = useState('');
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
@@ -335,6 +336,14 @@ export function AdminPanel({
     } catch (err) {
       showNotice('error', err instanceof Error ? err.message : 'Erro ao criar categoria.');
     }
+  }
+
+  async function handleCategoryCover(id:string,file?:File,remove=false){
+    if(!adminToken) return;
+    setCoverBusy(id);
+    try {await api.updateCategoryCover(adminToken,id,file,remove);await loadOverview(adminToken);showNotice('ok','Capa da categoria atualizada.')}
+    catch(err){showNotice('error',err instanceof Error?err.message:'Falha ao salvar capa.')}
+    finally{setCoverBusy(null)}
   }
 
   async function handleSaveCategoryEdit(id: string) {
@@ -905,7 +914,7 @@ export function AdminPanel({
                     Arraste ou selecione arquivos PNG, WebP ou AVIF
                   </p>
                   <p className="mt-1 text-sm text-[#6E5A65]">
-                    Sem limite de quantidade. Envio em lotes automáticos, até 4 MB por arquivo na versão online. A conversão mantém a transparência.
+                    Sem limite de quantidade. Envio em lotes automáticos, até 8 MB por arquivo. A conversão mantém a transparência.
                   </p>
                 </div>
 
@@ -1218,6 +1227,14 @@ export function AdminPanel({
 
                   return (
                     <div key={cat.id} className="p-4 sm:p-5 flex flex-col gap-3">
+                      <div className="flex items-center gap-3">
+                        {cat.coverUrl && <img src={cat.coverUrl} alt="" className="w-24 h-14 object-contain rounded bg-[#1E121A]" />}
+                        <label className="inline-flex items-center rounded-xl border border-[#4A0D2E]/20 bg-[#FFF4EF] px-4 py-2.5 text-sm font-semibold text-[#4A0D2E] cursor-pointer hover:bg-[#FFE9DF] focus-within:ring-2 focus-within:ring-[#F9412E]">
+                          {coverBusy===cat.id?'Salvando...':cat.coverUrl?'Trocar capa':'Adicionar capa'}
+                          <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={!!coverBusy} onChange={e=>{const file=e.target.files?.[0];if(file) void handleCategoryCover(cat.id,file);e.currentTarget.value=''}} />
+                        </label>
+                        {cat.coverUrl && <button type="button" className="text-xs text-red-600" disabled={!!coverBusy} onClick={()=>void handleCategoryCover(cat.id,undefined,true)}>Remover capa</button>}
+                      </div>
                       {isEditing ? (
                         <div className="space-y-3">
                           <input

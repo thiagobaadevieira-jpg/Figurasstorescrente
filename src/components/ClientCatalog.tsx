@@ -353,7 +353,7 @@ export function ClientCatalog({
             <div className="mt-1 px-1">
               <div className="flex items-center justify-center">
                 <p className="text-xs font-medium text-[#2C081C] text-center truncate">{sticker.title}</p>
-
+                
               </div>
               {showCategoryMeta && (
                 <p className="text-xs text-[#7A6671] truncate mt-0.5">
@@ -979,8 +979,6 @@ export function ClientCatalog({
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                 {filteredCategories.map((category) => {
-                  const catStickers = stickersByCategory.get(category.id) || [];
-                  const previewItems = catStickers.slice(0, 8);
 
                   return (
                     <button
@@ -992,24 +990,9 @@ export function ClientCatalog({
                       }}
                       className="group text-left rounded-2xl bg-white border border-[#4A0D2E]/10 hover:border-[#F9412E]/50 transition-all duration-200 overflow-hidden flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E]"
                     >
-                      {/* Dark preview collage showing actual PNG stickers inside this category */}
-                      <div className="h-44 sm:h-48 w-full bg-[#1E121A] p-4 grid grid-cols-4 grid-rows-2 gap-2 items-center">
-                        {previewItems.length > 0 ? (
-                          previewItems.map((sticker) => (
-                            <div
-                              key={sticker.id}
-                              className="aspect-square rounded-xl bg-white/[0.05] p-1.5 flex items-center justify-center transition-transform duration-200 group-hover:scale-[1.05]"
-                            >
-                              <StickerPreview sticker={sticker} />
-                            </div>
-                          ))
-                        ) : (
-                          <div className="col-span-4 text-center text-xs text-white/45">
-                            Categoria pronta para receber PNGs
-                          </div>
-                        )}
+                      <div className="h-44 sm:h-48 w-full bg-[#1E121A] overflow-hidden">
+                        {category.coverUrl ? <img src={category.coverUrl} alt={'Capa de '+category.name} loading="lazy" className="w-full h-full object-contain" /> : <div className="w-full h-full flex items-center justify-center text-sm text-white/45">Sem capa</div>}
                       </div>
-
                       <div className="p-5 flex-1">
                         <div className="flex items-center justify-between gap-2">
                           <h2 className="font-display font-bold text-lg text-[#4A0D2E] group-hover:text-[#F9412E] transition-colors truncate">
