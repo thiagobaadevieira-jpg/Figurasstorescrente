@@ -350,9 +350,9 @@ export function ClientCatalog({
               </button>
             </div>
 
-            <div className="mt-2.5 px-1">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-sm font-medium text-[#2C081C] truncate">{sticker.title}</p>
+            <div className="mt-1 px-1">
+              <div className="flex items-center justify-center">
+                <p className="text-xs font-medium text-[#2C081C] text-center truncate">{sticker.title}</p>
 
               </div>
               {showCategoryMeta && (
