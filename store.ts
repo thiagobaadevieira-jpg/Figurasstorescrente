@@ -152,7 +152,10 @@ export async function downloadMedia(file:string){
 }
 
 export async function cacheMedia(file:string,bytes:Buffer){
-  await sql`insert into colae.preview_media_cache(filename,content) values (${file},${bytes}) on conflict (filename) do update set content=excluded.content`
+  await sql.begin(async tx=>{
+    await tx`delete from colae.preview_media_cache where filename=${file}`
+    await tx`insert into colae.preview_media_cache(filename,content) values (${file},${bytes})`
+  })
 }
 
 // nextval is never rolled back or reused, even if an upload fails.
