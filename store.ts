@@ -185,3 +185,16 @@ export async function recordSale(sale: NonNullable<ReturnType<typeof parseSale>[
     await tx`update colae.app_settings set revision=revision+1 where id='main'`;
   });
 }
+
+export type Provider = 'kiwify'|'cakto';
+export async function integration(p:Provider) {
+  const [row] = await sql`select * from colae.read_integration(${p})`;
+  const kiwi = p==='kiwify';
+  const token:string = row?.token ?? (kiwi ? process.env.KIWIFY_FIGURINHAS_TOKEN : process.env.CAKTO_FIGURINHAS_SECRET) ?? '';
+  const product:string = row?.product ?? (kiwi ? process.env.KIWIFY_FIGURINHAS_PRODUCT_ID : process.env.CAKTO_FIGURINHAS_PRODUCT_ID) ?? '';
+  return {token, product, stored:!!row, active:Boolean(token && (!kiwi || product) && (row?.active ?? true))};
+}
+
+export async function saveIntegration(p:Provider, token:string, product:string, active:boolean) {
+  await sql`select colae.write_integration(${p},${token},${product},${active})`;
+}

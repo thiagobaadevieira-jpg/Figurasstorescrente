@@ -27,19 +27,19 @@ export function parseKiwi(raw: Buffer, signature: unknown, token: string, produc
   }};
 }
 
-export function simulateKiwi() {
-  const raw = Buffer.from(JSON.stringify({Product:{product_id:'demo'},Customer:{email:'teste@example.invalid'},
+export function simulateKiwi(token='demo',product='demo') {
+  const raw = Buffer.from(JSON.stringify({Product:{product_id:product},Customer:{email:'teste@example.invalid'},
     order_id:'demo',order_status:'paid',webhook_event_type:'order_approved'}));
-  return parseKiwi(raw,createHmac('sha1','demo').update(raw).digest('hex'),'demo','demo').sale!;
+  return parseKiwi(raw,createHmac('sha1',token).update(raw).digest('hex'),token,product).sale!;
 }
 
-export function registerKiwi(app:express.Express, enabled:()=>boolean,
+export function registerKiwi(app:express.Express, config:()=>Promise<{token:string,product:string,active:boolean}|null>,
   save:(sale:ReturnType<typeof simulateKiwi>)=>Promise<void>) {
   app.post('/api/kiwify/figurinhas',express.raw({type:'application/json',limit:'256kb',inflate:false}),async(req,res)=>{
     res.setHeader('Cache-Control','no-store');
-    if (!enabled()) return res.sendStatus(503);
-    const result = parseKiwi(req.body,req.query.signature,process.env.KIWIFY_FIGURINHAS_TOKEN!,
-      process.env.KIWIFY_FIGURINHAS_PRODUCT_ID!);
+    const settings=await config().catch(()=>null);
+    if (!settings?.active) return res.sendStatus(503);
+    const result=parseKiwi(req.body,req.query.signature,settings.token,settings.product);
     if (!result.sale) return res.sendStatus(result.status);
     try { await save(result.sale); res.json({ok:true}); }
     catch { res.sendStatus(503); }

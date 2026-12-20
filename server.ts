@@ -1,6 +1,6 @@
 import {registerKiwi,simulateKiwi} from './kiwify.js';
 import {parseSale,decide} from './cakto.js';
-import {recordSale} from './store.js';
+import {integration,saveIntegration,recordSale} from './store.js';
 import {reserveStickerIds,previewOnly,verifyAdmin,signOut,downloadMedia,syncMedia,authenticate, persist, readStore, orderState} from './store.js';
 import sharp from 'sharp';
 import crypto from 'crypto';
@@ -495,9 +495,8 @@ function mediaAllowed(req:Request){
 export async function startServer() {
   committed=db=await readStore();
   const app = express();
-  const kiwiEnabled = () => !previewOnly && process.env.VERCEL_ENV === 'production' &&
-    Boolean(process.env.KIWIFY_FIGURINHAS_TOKEN && process.env.KIWIFY_FIGURINHAS_PRODUCT_ID);
-  registerKiwi(app, kiwiEnabled, recordSale);
+  const live = () => !previewOnly && process.env.VERCEL_ENV === 'production';
+  registerKiwi(app,async()=>live()?integration('kiwify'):null,recordSale);
   app.use(express.json({limit:'2mb'}));
 
   app.use('/api',async(req,res,next)=>{
@@ -511,31 +510,51 @@ export async function startServer() {
     }
     next()
   })
-  app.get('/api/admin/kiwify', requireAdmin, (_req,res) => {
-    res.json({enabled:kiwiEnabled()});
-  });
-  app.post('/api/admin/kiwify/simulate', requireAdmin, (_req,res) => {
-    res.json({ok:decide(simulateKiwi(), []).client?.authorized === true});
-  });
-  const enabled = () => !previewOnly && process.env.VERCEL_ENV === 'production' &&
-    Boolean(process.env.CAKTO_FIGURINHAS_SECRET);
-  app.post('/api/cakto/figurinhas', async (req,res) => {
-    if (!enabled()) return res.sendStatus(503);
-    const result = parseSale(req.body, process.env.CAKTO_FIGURINHAS_SECRET!, process.env.CAKTO_FIGURINHAS_PRODUCT_ID);
-    if (!result.sale) return res.sendStatus(result.status);
+  for (const provider of ['kiwify','cakto'] as const) {
+    const path = '/api/admin/'+provider;
+    app.get(path,requireAdmin,async (_req,res)=>{
+      if (!live()) return res.sendStatus(403);
+      try {
+        const {token,product,active}=await integration(provider);
+        res.json({configured:!!token,product,active});
+      } catch { res.sendStatus(503); }
+    });
+    app.put(path,requireAdmin,async (req,res)=>{
+      if (!live()) return res.sendStatus(403);
+      const {token,product,active}=req.body??{};
+      if (typeof token!=='string'||typeof product!=='string'||typeof active!=='boolean'||
+          token.length>1024||product.length>200||(provider==='kiwify'&&!product.trim()))
+        return res.sendStatus(400);
+      try {
+        const current=await integration(provider);
+        if (!current.token&&!token.trim()) return res.sendStatus(400);
+        await saveIntegration(provider,token.trim()||(current.stored?'':current.token),product.trim(),active);
+        res.json({ok:true});
+      } catch { res.sendStatus(503); }
+    });
+    app.post(path+'/simulate',requireAdmin,async (_req,res)=>{
+      if (!live()) return res.sendStatus(403);
+      try {
+        const config=await integration(provider);
+        if (!config.token) return res.sendStatus(409);
+        const sale=provider==='kiwify' ? simulateKiwi(config.token,config.product) :
+          parseSale({secret:config.token,event:'purchase_approved',data:{status:'paid',
+            id:'demo',product:{id:config.product},customer:{email:'teste@example.invalid'}
+          }},config.token,config.product).sale;
+        res.json({ok:!!sale && decide(sale,[]).client?.authorized===true});
+      } catch {res.sendStatus(503);}
+    });
+  }
+  app.post('/api/cakto/figurinhas',async(req,res)=>{
+    if (!live()) return res.sendStatus(503);
     try {
+      const config=await integration('cakto');
+      if (!config.active) return res.sendStatus(503);
+      const result=parseSale(req.body,config.token,config.product);
+      if (!result.sale) return res.sendStatus(result.status);
       await recordSale(result.sale);
       res.json({ok:true});
-    } catch { res.sendStatus(503); }
-  });
-  app.get('/api/admin/cakto', requireAdmin, (_req,res) => {
-    res.json({enabled:enabled()});
-  });
-  app.post('/api/admin/cakto/simulate', requireAdmin, (_req,res) => {
-    const sale = parseSale({secret:'demo', event:'purchase_approved', data:{
-      status:'paid',id:'demo',customer:{email:'teste@example.invalid'}
-    }},'demo').sale!;
-    res.json({ok:decide(sale, []).client?.authorized === true});
+    } catch {res.sendStatus(503);}
   });
   app.use('/api',writes);
   if(process.env.VERCEL) app.get(['/uploads/:file','/preview/:file'],async(req,res)=>{

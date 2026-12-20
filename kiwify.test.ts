@@ -9,7 +9,7 @@ process.env.KIWIFY_FIGURINHAS_PRODUCT_ID='demo';
 const app=express();
 let client:any;
 const history:ReturnType<typeof simulateKiwi>[]=[];
-registerKiwi(app,()=>true,async sale=>{
+registerKiwi(app,async()=>({token:'test',product:'demo',active:true}),async sale=>{
   const result=decide(sale,history,client);
   if(!result.ignored) history.push(sale);
   if(result.client) client=result.client;
