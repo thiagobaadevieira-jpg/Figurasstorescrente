@@ -492,7 +492,6 @@ export function AdminHomeProducts({
       </section>
 
       <CaktoPanel kiwi token={adminToken} logs={webhookLogs} />
-      <CaktoPanel token={adminToken} logs={webhookLogs} />
 
       {/* 2. Create New Product */}
       <section className="rounded-2xl bg-white border border-[#4A0D2E]/10 p-5 sm:p-6 space-y-5">
