@@ -43,14 +43,16 @@ export function simulateKiwi(token='demo',product='demo') {
   return parseKiwi(raw,createHmac('sha1',token).update(raw).digest('hex'),token,product).sale!;
 }
 
-export function registerKiwi(app:express.Express, config:()=>Promise<{token:string,product:string,active:boolean}|null>,
+export function registerKiwi(app:express.Express, config:(scope:string)=>Promise<{token:string,product:string,active:boolean}|null>,
   save:(sale:ReturnType<typeof simulateKiwi>)=>Promise<void|string>,
-  log:(status:number,outcome:string)=>Promise<void>) {
+  log:(status:number,outcome:string,scope:string)=>Promise<void>, products=false) {
   const raw=express.raw({type:'application/json',limit:'256kb',inflate:false});
-  app.post('/api/kiwify/figurinhas',(req,res)=>{
+  app.post(products?'/api/kiwify/products/:id':'/api/kiwify/figurinhas',(req,res)=>{
+    const scope=products?String((req.params as any).id):'kiwify';
+    if(products&&!/^prod-[a-f0-9]{8}$/.test(scope))return res.sendStatus(404);
     res.setHeader('Cache-Control','no-store');
     async function finish(status:number, outcome:string) {
-      try { await log(status,outcome); }
+      try { await log(status,outcome,scope); }
       catch { console.warn('Falha ao registrar recebimento Kiwify',status); }
       if(status===200) return res.json({ok:true});
       return res.sendStatus(status);
@@ -58,7 +60,7 @@ export function registerKiwi(app:express.Express, config:()=>Promise<{token:stri
     raw(req,res,async error=>{
       if(error) return finish(error.status===413?413:400,'Corpo inválido ou acima do limite');
       if(!Buffer.isBuffer(req.body)) return finish(415,'Esperado conteúdo JSON');
-      const settings=await config().catch(()=>null);
+      const settings=await config(scope).catch(()=>null);
       if(!settings?.active) return finish(503,'Integração inativa ou configuração indisponível');
       const result=parseKiwi(req.body,req.query.signature,settings.token,settings.product);
       if(!result.sale) {
@@ -73,7 +75,7 @@ export function registerKiwi(app:express.Express, config:()=>Promise<{token:stri
         return finish(result.status,(result.label ? result.label+' · ' : '')+(reasons[result.status]??'Evento recusado'));
       }
       try {
-        const outcome=await save(result.sale);
+        const outcome=await save(products?{...result.sale,productId:scope}:result.sale);
         return finish(200,(names.get(result.sale.sourceEvent)??'Evento')+' · '+(outcome==='ignored'?'Evento repetido ou fora de ordem':'Evento processado'));
       } catch { return finish(503,'Falha ao registrar a compra'); }
     });

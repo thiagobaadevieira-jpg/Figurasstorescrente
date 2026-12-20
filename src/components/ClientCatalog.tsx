@@ -1,3 +1,4 @@
+import {PackButton} from './PackFiles';
 import { defaultGridDarkness, gridTone } from '../utils/gridTone';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -149,6 +150,29 @@ export function ClientCatalog({
     window.addEventListener('focus',refresh)
     return ()=>{ active=false; window.removeEventListener('focus',refresh) }
   },[clientEmail,adminToken]);
+
+  useEffect(()=>{
+    if(activeTab!=='home'||!clientEmail||adminToken||!products.length)return;
+    const controller=new AbortController();
+    const owned=products.filter(p=>p.unlocked).map(p=>p.id).sort().join(',');
+    let pending=false;
+    async function check(){
+      if(document.hidden||pending)return;
+      pending=true;
+      try{
+        const response=await fetch('/api/client/owned',{headers:{'x-client-email':clientEmail!},signal:controller.signal});
+        if(!response.ok)return;
+        const ids=await response.json();
+        if(Array.isArray(ids)&&ids.sort().join(',')!==owned){
+          const data=await api.getCatalog(clientEmail);
+          if(!controller.signal.aborted)setProducts(data.products||[]);
+        }
+      }catch{}finally{pending=false}
+    }
+    const timer=setInterval(check,15000);
+    document.addEventListener('visibilitychange',check);
+    return ()=>{controller.abort();clearInterval(timer);document.removeEventListener('visibilitychange',check)};
+  },[activeTab,clientEmail,adminToken,products]);
 
   useEffect(() => {
     if (!toast) return;
@@ -661,7 +685,7 @@ export function ClientCatalog({
                               </span>
                             ) : (
                               <span className="text-[#F9412E] inline-flex items-center gap-1.5">
-                                <span>Ver página de vendas</span>
+                                <span>Comprar</span>
                                 <ExternalLink className="w-3.5 h-3.5" />
                               </span>
                             )}
@@ -690,6 +714,10 @@ export function ClientCatalog({
                       );
                     }
 
+                    if(isUnlocked&&!safeAccessHref)return (
+                      <PackButton key={product.id} product={product.id} title={product.title} email={clientEmail}
+                        token={adminToken||undefined} styleClass={cardClasses}>{cardInner}</PackButton>
+                    );
                     const targetHref = isUnlocked ? safeAccessHref || safeSalesHref : safeSalesHref;
                     if (targetHref) {
                       return (

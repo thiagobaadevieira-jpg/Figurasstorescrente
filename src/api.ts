@@ -288,6 +288,7 @@ export const api = {
   createProduct(
     token: string,
     payload: {
+      kiwiId?:string;
       title: string;
       description: string;
       priceLabel: string;
@@ -302,6 +303,7 @@ export const api = {
     form.append('title', payload.title);
     form.append('description', payload.description);
     form.append('priceLabel', payload.priceLabel);
+    if(payload.kiwiId)form.append('kiwiId',payload.kiwiId);
     form.append('salesUrl', payload.salesUrl);
     form.append('accessType', payload.accessType);
     if (payload.accessUrl) form.append('accessUrl', payload.accessUrl);

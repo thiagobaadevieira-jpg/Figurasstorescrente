@@ -1,6 +1,6 @@
 import {registerKiwi,simulateKiwi} from './kiwify.js';
 import {parseSale,decide} from './cakto.js';
-import {logReceipt,receipts,integration,saveIntegration,recordSale} from './store.js';
+import {addPng,packFiles,removePng,ownedProducts,logReceipt,receipts,integration,saveIntegration,recordSale} from './store.js';
 import {reserveStickerIds,previewOnly,verifyAdmin,signOut,downloadMedia,syncMedia,authenticate, persist, readStore, orderState} from './store.js';
 import sharp from 'sharp';
 import crypto from 'crypto';
@@ -74,6 +74,7 @@ interface ProductRecord {
   accessType: 'link' | 'category';
   accessUrl: string;
   linkedCategoryId: string | null;
+  kiwiId?: string;
   webhookSecret: string;
   unlockedEmails: string[];
   active: boolean;
@@ -497,6 +498,8 @@ export async function startServer() {
   const app = express();
   const live = () => !previewOnly && process.env.VERCEL_ENV === 'production';
   registerKiwi(app,async()=>live()?integration('kiwify'):null,recordSale,async(status,outcome)=>{if(live())await logReceipt(status,outcome)});
+  registerKiwi(app,async scope=>live()?integration(scope):null,recordSale,
+    async(status,outcome,scope)=>{if(live())await logReceipt(status,outcome,scope)},true);
   app.use(express.json({limit:'2mb'}));
 
   app.use('/api',async(req,res,next)=>{
@@ -510,13 +513,21 @@ export async function startServer() {
     }
     next()
   })
-  app.get('/api/admin/kiwify/receipts',requireAdmin,async(_req,res)=>{
+  app.get(['/api/admin/kiwify/receipts','/api/admin/kiwify/products/:id/receipts'],requireAdmin,async(_req,res)=>{
+    const scope=(_req.params as any).id??'kiwify';
     if(!live())return res.sendStatus(403);
-    try {res.json(await receipts());} catch {res.sendStatus(503);}
+    try {res.json(await receipts(scope));} catch {res.sendStatus(503);}
   });
-  for (const provider of ['kiwify','cakto'] as const) {
-    const path = '/api/admin/'+provider;
+  for (const route of ['kiwify','cakto','kiwify/products/:id']) {
+    const path = '/api/admin/'+route;
+    app.use(path,(req,res,next)=>{
+      const scope=route.includes(':id')?(req.params as any).id:route;
+      if(route.includes(':id')&&!/^prod-[a-f0-9]{8}$/.test(scope))return res.sendStatus(404);
+      res.locals.scope=scope;
+      next();
+    });
     app.get(path,requireAdmin,async (_req,res)=>{
+      const provider:string=res.locals.scope;
       if (!live()) return res.sendStatus(403);
       try {
         const {token,product,active}=await integration(provider);
@@ -524,10 +535,11 @@ export async function startServer() {
       } catch { res.sendStatus(503); }
     });
     app.put(path,requireAdmin,async (req,res)=>{
+      const provider:string=res.locals.scope;
       if (!live()) return res.sendStatus(403);
       const {token,product,active}=req.body??{};
       if (typeof token!=='string'||typeof product!=='string'||typeof active!=='boolean'||
-          token.length>1024||product.length>200||(provider==='kiwify'&&!product.trim()))
+          token.length>1024||product.length>200||(provider!=='cakto'&&!product.trim()))
         return res.sendStatus(400);
       try {
         const current=await integration(provider);
@@ -537,11 +549,12 @@ export async function startServer() {
       } catch { res.sendStatus(503); }
     });
     app.post(path+'/simulate',requireAdmin,async (_req,res)=>{
+      const provider:string=res.locals.scope;
       if (!live()) return res.sendStatus(403);
       try {
         const config=await integration(provider);
         if (!config.token) return res.sendStatus(409);
-        const sale=provider==='kiwify' ? simulateKiwi(config.token,config.product) :
+        const sale=provider!=='cakto' ? simulateKiwi(config.token,config.product) :
           parseSale({secret:config.token,event:'purchase_approved',data:{status:'paid',
             id:'demo',product:{id:config.product},customer:{email:'teste@example.invalid'}
           }},config.token,config.product).sale;
@@ -559,6 +572,48 @@ export async function startServer() {
       await recordSale(result.sale);
       res.json({ok:true});
     } catch {res.sendStatus(503);}
+  });
+  const pngUpload=multer({storage:multer.memoryStorage(),limits:{fileSize:4194304,files:1}});
+  app.post('/api/admin/pack/:product',requireAdmin,(req,res)=>{
+    if(!live())return res.sendStatus(403);
+    const product=String(req.params.product);
+    pngUpload.single('file')(req,res,async error=>{
+      if(error||!req.file)return res.sendStatus(400);
+      const bytes=req.file.buffer;
+      try {
+        const image=sharp(bytes,{limitInputPixels:25000000});
+        if((await image.metadata()).format!=='png')return res.sendStatus(415);
+        const thumb=await image.resize(240,240,{fit:'inside',withoutEnlargement:true}).webp().toBuffer();
+        const name=Buffer.from(req.file.originalname,'latin1').toString('utf8').replace(/[^\p{L}\p{N}_. -]/gu,'_').slice(0,150);
+        await addPng(product,name.replace(/\.png$/i,'')+'.png',bytes,thumb);
+        res.json({ok:true});
+      } catch(err:any){res.sendStatus(err.code==='23505'?409:422);}
+    });
+  });
+  app.delete('/api/admin/pack/:product/:id',requireAdmin,async(req,res)=>{
+    if(!live())return res.sendStatus(403);
+    try {res.sendStatus(await removePng(String(req.params.product),String(req.params.id))?204:409);}
+    catch{res.sendStatus(503);}
+  });
+  app.get('/api/pack/:product',async(req,res)=>{
+    if(!live())return res.sendStatus(403);
+    const email=String(req.headers['x-client-email']||'').trim().toLowerCase();
+    const admin=!!res.locals.admin;
+    if(!admin&&!isValidEmail(email))return res.sendStatus(401);
+    const id=String(req.query.file??'');
+    const thumb=req.query.thumb==='1';
+    try {
+      const rows=await packFiles(String(req.params.product),id,admin,email,thumb);
+      if(!id)return res.json(rows);
+      if(!rows.length)return res.sendStatus(404);
+      res.setHeader('X-Content-Type-Options','nosniff');
+      res.type(thumb?'image/webp':'image/png').send(rows[0].bytes);
+    }catch{res.sendStatus(503);}
+  });
+  app.get('/api/client/owned',async(req,res)=>{
+    const email=String(req.headers['x-client-email']||'').trim().toLowerCase();
+    if(!isValidEmail(email)||!live())return res.sendStatus(403);
+    try {res.json(await ownedProducts(email));}catch{res.sendStatus(503);}
   });
   app.use('/api',writes);
   if(process.env.VERCEL) app.get(['/uploads/:file','/preview/:file'],async(req,res)=>{
@@ -705,7 +760,7 @@ export async function startServer() {
       .sort((a, b) => a.order - b.order)
       .map((p) => {
         const unlocked =
-          Boolean(!process.env.VERCEL && clientEmail && p.unlockedEmails.includes(clientEmail)) ||
+          Boolean(clientEmail && p.unlockedEmails.includes(clientEmail)) ||
           (isAdmin && !isValidEmail(clientEmail));
         return {
           id: p.id,
@@ -1210,7 +1265,8 @@ export async function startServer() {
         return;
       }
 
-      if(!rawAccessUrl){res.status(400).json({error:'Informe o link de entrega.'});return}
+      const kiwiId=String(req.body?.kiwiId??'').trim();
+      if(!rawAccessUrl&&(!kiwiId||kiwiId.length>200))return res.status(400).json({error:'Informe o ID do produto na Kiwify.'});
       let accessUrl = '';
       if (accessType === 'link') {
         if (rawAccessUrl) {
@@ -1254,7 +1310,8 @@ export async function startServer() {
         linkedCategoryId: null,
         webhookSecret: crypto.randomBytes(20).toString('hex'),
         unlockedEmails: [],
-        active: true,
+        kiwiId,
+        active: Boolean(accessUrl),
         order: maxOrder + 1,
         createdAt: now,
         updatedAt: now,
@@ -1268,7 +1325,7 @@ export async function startServer() {
   });
 
   app.patch('/api/admin/products/:id', requireAdmin, (req, res) => {
-    mediaUpload.single('cover')(req, res, (err: unknown) => {
+    mediaUpload.single('cover')(req, res, async (err: unknown) => {
       if (err) {
         const message = err instanceof Error ? err.message : 'Erro ao processar capa do produto.';
         res.status(400).json({ error: message });
@@ -1324,6 +1381,13 @@ export async function startServer() {
         product.linkedCategoryId = catId && db.categories.some((c) => c.id === catId) ? catId : null;
       }
       if (req.body?.active === 'true' || req.body?.active === true) {
+        if(!product.accessUrl){
+          try {
+          const cfg=await integration(product.id);
+          if(!cfg.active||!(await packFiles(product.id,'',true,'',false)).length)
+            return res.status(400).json({error:'Adicione os PNGs e ative o webhook da Kiwify antes de exibir o pack.'});
+          }catch{return res.status(503).json({error:'Falha ao validar o pack.'})}
+        }
         product.active = true;
       } else if (req.body?.active === 'false' || req.body?.active === false) {
         product.active = false;

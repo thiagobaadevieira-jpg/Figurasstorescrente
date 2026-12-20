@@ -2,7 +2,7 @@ import {useState,useEffect,useCallback,useRef} from 'react';
 
 type Receipt={slot:number;received_at:string;status:number;outcome:string};
 
-export function KiwiReceipts({token}:{token:string}) {
+export function KiwiReceipts({token,endpoint}:{token:string;endpoint:string}) {
   const [items,setItems]=useState<Receipt[]>([]);
   const [updated,setUpdated]=useState('');
   const [failed,setFailed]=useState(false);
@@ -12,7 +12,7 @@ export function KiwiReceipts({token}:{token:string}) {
     const controller=new AbortController();
     pending.current=controller;
     try {
-      const response=await fetch('/api/admin/kiwify/receipts',{
+      const response=await fetch(endpoint+'/receipts',{
         headers:{Authorization:'Bearer '+token},cache:'no-store',signal:controller.signal
       });
       if(!response.ok) throw Error();
@@ -23,7 +23,7 @@ export function KiwiReceipts({token}:{token:string}) {
       setFailed(false);
     } catch {if(!controller.signal.aborted)setFailed(true);}
     finally {if(pending.current===controller)pending.current=null;}
-  },[token]);
+  },[token,endpoint]);
   useEffect(()=>{
     const check=()=>{if(!document.hidden)void refresh()};
     check();

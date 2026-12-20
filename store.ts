@@ -80,6 +80,8 @@ export async function persist(before:DatabaseSchema,after:DatabaseSchema,order?:
         await tx`insert into ${table}(id,data) values (${id},${tx.json(data)}) on conflict(id) do update set data=excluded.data`
         if(name==='stickers') await tx`insert into colae.sticker_stats values(${id},${copyCount}) on conflict(id) do update set copies=excluded.copies`
         if(name==='products'){
+          if(data.active && !accessUrl && !((await tx`select id from colae.pack_png where product_id=${id} limit 1`).length))
+            throw Error('Pack vazio');
           await tx`insert into colae.product_deliveries values(${id},${accessUrl}) on conflict(id) do update set url=excluded.url`
           await tx`insert into colae.webhook_secrets values(${id},${webhookSecret}) on conflict(id) do update set secret=excluded.secret`
           await tx`delete from colae.product_access where product_id=${id} and client_id not in
@@ -172,12 +174,29 @@ export async function recordSale(sale: NonNullable<ReturnType<typeof parseSale>[
     // Serialize with the editor and invalidate snapshots taken before this sale.
     const [lock] = await tx`select revision from colae.app_settings where id='main' for update`;
     if (!lock) throw Error('Configuração ausente');
-    const rows = await tx`select data from colae.webhook_events where data->>'productId' in (${mainId},'figurinhas-kiwify')
+    const extra=sale.productId.startsWith('prod-');
+    if(extra){
+      const [item]=await tx`select data from colae.products where id=${sale.productId}`;
+      if(!item)throw Error('Produto indisponível');
+      sale.productTitle=item.data.title;
+    }
+    const rows = await tx`select data from colae.webhook_events where data->>'productId' in (${extra?sale.productId:mainId},${extra?sale.productId:'figurinhas-kiwify'})
       and (data->>'email'=${sale.email} or data->>'orderId'=${sale.orderId})`;
     const [client] = await tx`select data from colae.clients where email=${sale.email}`;
-    const result = decide(sale, rows.map(row => row.data), client?.data);
+    const history=rows.map(row=>row.data);
+    const result = decide(sale,history,extra?undefined:client?.data);
     if (result.ignored) return 'ignored';
-    if (result.client) {
+    if(extra){
+      if(sale.action==='grant'){
+        const account=client?.data??{...result.client,authorized:false,caktoManaged:false};
+        if(!client)await tx`insert into colae.clients(id,data) values(${account.id},${tx.json(account)})`;
+        await tx`insert into colae.product_access(product_id,client_id) values(${sale.productId},${account.id}) on conflict do nothing`;
+      }else if(client && history.some(h=>h.orderId===sale.orderId)){
+        const revoked=new Set([sale.orderId,...history.filter(h=>h.action==='revoke').map(h=>h.orderId)]);
+        if(!history.some(h=>h.email===sale.email&&h.action==='grant'&&h.orderId&&!revoked.has(h.orderId)))
+          await tx`delete from colae.product_access where product_id=${sale.productId} and client_id=${client.data.id}`;
+      }
+    }else if (result.client) {
       await tx`insert into colae.clients(id,data) values (${result.client.id},${tx.json(result.client)})
         on conflict(id) do update set data=excluded.data`;
     }
@@ -186,9 +205,14 @@ export async function recordSale(sale: NonNullable<ReturnType<typeof parseSale>[
   });
 }
 
-export type Provider = 'kiwify'|'cakto';
+export type Provider = string;
 export async function integration(p:Provider) {
   const [row] = await sql`select * from colae.read_integration(${p})`;
+  if(p.startsWith('prod-')){
+    const [item]=await sql`select data from colae.products where id=${p}`;
+    if(!item)return {token:'',product:'',active:false,stored:false};
+    return {token:String(row?.token??''),product:String(row?.product??item.data.kiwiId??''),stored:!!row,active:!!row?.active};
+  }
   const kiwi = p==='kiwify';
   const token:string = row?.token ?? (kiwi ? process.env.KIWIFY_FIGURINHAS_TOKEN : process.env.CAKTO_FIGURINHAS_SECRET) ?? '';
   const product:string = row?.product ?? (kiwi ? process.env.KIWIFY_FIGURINHAS_PRODUCT_ID : process.env.CAKTO_FIGURINHAS_PRODUCT_ID) ?? '';
@@ -199,9 +223,41 @@ export async function saveIntegration(p:Provider, token:string, product:string, 
   await sql`select colae.write_integration(${p},${token},${product},${active})`;
 }
 
-export async function logReceipt(status:number,outcome:string) {
+export async function logReceipt(status:number,outcome:string,scope='kiwify') {
+  if(scope!=='kiwify'){
+    await sql`select colae.log_product_receipt(${scope},${status}::integer,${outcome})`;
+    return;
+  }
   await sql`select colae.record_kiwify_receipt(${status}::integer,${outcome})`;
 }
-export async function receipts() {
-  return sql`select slot,received_at,status,outcome from colae.kiwify_receipts order by received_at desc limit 30`;
+export async function receipts(scope='kiwify') {
+  return sql`select slot,received_at,status,outcome from colae.kiwify_receipts where scope=${scope} order by received_at desc limit 30`;
+}
+
+export async function ownedProducts(email:string) {
+  const rows=await sql`select a.product_id from colae.product_access a
+    join colae.clients c on c.id=a.client_id join colae.products p on p.id=a.product_id
+    where c.email=${email} and c.data->>'authorized'='true' and p.data->>'active'='true'`;
+  return rows.map(r=>r.product_id);
+}
+
+export async function addPng(product:string,name:string,content:Buffer,thumb:Buffer) {
+  await sql`insert into colae.pack_png(product_id,name,content,thumb) values(${product},${name},${content},${thumb})`;
+}
+export async function removePng(product:string,id:string) {
+  return sql.begin(async tx=>{
+    await tx`select revision from colae.app_settings where id='main' for update`;
+    const [p]=await tx`select data from colae.products where id=${product}`;
+    if(p?.data.active && (await tx`select id from colae.pack_png where product_id=${product} limit 2`).length<2)return false;
+    await tx`delete from colae.pack_png where product_id=${product} and id=${id}::uuid`;
+    return true;
+  });
+}
+export async function packFiles(product:string,id:string,admin:boolean,email:string,thumb:boolean) {
+  const allowed=admin?sql`true`:sql`exists(select 1 from colae.product_access a
+    join colae.clients c on c.id=a.client_id join colae.products p on p.id=a.product_id
+    where a.product_id=${product} and c.email=${email} and c.data->>'authorized'='true' and p.data->>'active'='true')`;
+  if(!id)return sql`select id,name from colae.pack_png where product_id=${product} and ${allowed} order by created_at,id`;
+  return sql`select name,${sql(thumb?'thumb':'content')} as bytes from colae.pack_png
+    where product_id=${product} and id=${id}::uuid and ${allowed}`;
 }

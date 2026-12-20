@@ -1,3 +1,4 @@
+import {PackButton,uploadPngs} from './PackFiles';
 import {CaktoPanel} from './CaktoPanel';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
@@ -53,7 +54,12 @@ export function AdminHomeProducts({
   onNotice,
 }: AdminHomeProductsProps) {
   // Home Banner form state
-  const otherLogs = webhookLogs.filter(log=>log.productId!=='figurinhas-kiwify');
+  const [packFiles,setPackFiles]=useState<File[]>([]);
+  const [progress,setProgress]=useState('');
+  const [opened,setOpened]=useState('');
+  const [kiwiSecret,setKiwiSecret]=useState('');
+  const [kiwiProduct,setKiwiProduct]=useState('');
+  const [kiwiActive,setKiwiActive]=useState(true);
   const [bannerTitle, setBannerTitle] = useState(homeBanner.title);
   const [bannerSubtitle, setBannerSubtitle] = useState(homeBanner.subtitle);
   const [bannerCta, setBannerCta] = useState(homeBanner.ctaLabel);
@@ -76,7 +82,6 @@ export function AdminHomeProducts({
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
   // Per-product UI state
-  const [copiedWebhookId, setCopiedWebhookId] = useState<string | null>(null);
   const [testEmailByProduct, setTestEmailByProduct] = useState<Record<string, string>>({});
   const [busyProductId, setBusyProductId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -115,25 +120,6 @@ export function AdminHomeProducts({
       if (coverPreview) URL.revokeObjectURL(coverPreview);
     };
   }, [coverPreview]);
-
-  function getWebhookUrl(product: StoreProduct): string {
-    const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    return `${origin}/api/webhooks/products/${product.id}?token=${product.webhookSecret}`;
-  }
-
-  async function handleCopyWebhook(product: StoreProduct) {
-    const url = getWebhookUrl(product);
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiedWebhookId(product.id);
-      onNotice('ok', 'URL do webhook copiada! Cole na configuração da sua plataforma de vendas.');
-      window.setTimeout(() => {
-        setCopiedWebhookId((prev) => (prev === product.id ? null : prev));
-      }, 2000);
-    } catch {
-      onNotice('error', 'Não foi possível copiar automaticamente. Selecione a URL manualmente.');
-    }
-  }
 
   async function handleSelectBannerImage(file: File | null) {
     if (!file) return;
@@ -215,16 +201,29 @@ export function AdminHomeProducts({
 
     setCreatingProduct(true);
     try {
-      await api.createProduct(adminToken, {
+      const created=await api.createProduct(adminToken, {
         title: title.trim(),
         description: description.trim(),
         priceLabel: priceLabel.trim(),
         salesUrl: salesUrl.trim(),
         accessType,
-        accessUrl: accessType === 'link' ? accessUrl.trim() : undefined,
+        kiwiId:kiwiProduct.trim(),
         linkedCategoryId: accessType === 'category' ? linkedCategoryId : null,
         cover: coverFile,
       });
+      let configured=true;
+      if(kiwiSecret.trim()){
+        try {
+          const response=await fetch('/api/admin/kiwify/products/'+created.id,{
+            method:'PUT',headers:{Authorization:'Bearer '+adminToken,'Content-Type':'application/json'},
+            body:JSON.stringify({token:kiwiSecret.trim(),product:kiwiProduct.trim(),active:kiwiActive})
+          });
+          configured=response.ok;
+        }catch{configured=false}
+      }
+      const failure=await uploadPngs(created.id,adminToken,packFiles,setProgress);
+      setPackFiles([]);setOpened(created.id);
+      setKiwiSecret('');setKiwiProduct('');setKiwiActive(true);
       setTitle('');
       setDescription('');
       setPriceLabel('');
@@ -237,11 +236,13 @@ export function AdminHomeProducts({
       }
       if (coverInputRef.current) coverInputRef.current.value = '';
       await onRefresh();
-      onNotice('ok', 'Produto cadastrado! A URL do webhook foi gerada logo abaixo.');
+      if(failure)return onNotice('error','Produto criado. '+failure);
+      if(!configured)return onNotice('error','Produto criado. Confira o token e use um ID exclusivo da Kiwify no cartão do produto.');
+      onNotice('ok', 'Pack salvo como rascunho. Configure a Kiwify, confira os PNGs e ative o produto na Home.');
     } catch (err) {
       onNotice('error', err instanceof Error ? err.message : 'Erro ao cadastrar produto.');
     } finally {
-      setCreatingProduct(false);
+      setProgress('');setCreatingProduct(false);
     }
   }
 
@@ -266,7 +267,7 @@ export function AdminHomeProducts({
         priceLabel: editPrice.trim(),
         salesUrl: editSalesUrl.trim(),
         accessType: editAccessType,
-        accessUrl: editAccessType === 'link' ? editAccessUrl.trim() : '',
+        accessUrl: editAccessUrl.trim()||undefined,
         linkedCategoryId: editAccessType === 'category' ? editLinkedCatId : null,
         cover: editCoverFile,
       });
@@ -303,43 +304,6 @@ export function AdminHomeProducts({
       onNotice('ok', 'Produto removido.');
     } catch (err) {
       onNotice('error', err instanceof Error ? err.message : 'Erro ao remover produto.');
-    } finally {
-      setBusyProductId(null);
-    }
-  }
-
-  async function handleRegenerateSecret(productId: string) {
-    setBusyProductId(productId);
-    try {
-      await api.regenerateProductWebhookSecret(adminToken, productId);
-      await onRefresh();
-      onNotice('ok', 'Novo token gerado. Atualize a URL do webhook na sua plataforma de vendas.');
-    } catch (err) {
-      onNotice('error', err instanceof Error ? err.message : 'Erro ao gerar novo token.');
-    } finally {
-      setBusyProductId(null);
-    }
-  }
-
-  async function handleSimulateWebhook(productId: string, action: 'grant' | 'revoke') {
-    const email = (testEmailByProduct[productId] || '').trim();
-    if (!email) {
-      onNotice('error', 'Digite um e-mail para simular o webhook.');
-      return;
-    }
-    setBusyProductId(productId);
-    try {
-      await api.testProductWebhook(adminToken, productId, email, action);
-      setTestEmailByProduct((prev) => ({ ...prev, [productId]: '' }));
-      await onRefresh();
-      onNotice(
-        'ok',
-        action === 'grant'
-          ? `Compra simulada! ${email} agora tem acesso liberado na Home.`
-          : `Reembolso simulado! Acesso revogado para ${email}.`,
-      );
-    } catch (err) {
-      onNotice('error', err instanceof Error ? err.message : 'Erro ao simular webhook.');
     } finally {
       setBusyProductId(null);
     }
@@ -501,7 +465,7 @@ export function AdminHomeProducts({
             Cadastrar novo produto na Home
           </h2>
           <p className="mt-0.5 text-sm text-[#6E5A65]">
-            Suba uma capa e informe o link da página de vendas. Ao salvar, a URL de webhook exclusiva deste produto é gerada automaticamente para liberar o acesso após a compra.
+            Use o mesmo ID da Kiwify no checkout e na oferta adicional. O preço exibido aqui é informativo. O valor cobrado é definido na Kiwify.
           </p>
         </div>
 
@@ -594,7 +558,7 @@ export function AdminHomeProducts({
 
               <div>
                 <label htmlFor="prod-sales-url" className="block text-xs font-semibold text-[#4A0D2E] mb-1">
-                  Link da página de vendas / checkout *
+                  Link de compra na Kiwify *
                 </label>
                 <input
                   id="prod-sales-url"
@@ -607,63 +571,26 @@ export function AdminHomeProducts({
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="prod-access-type" className="block text-xs font-semibold text-[#4A0D2E] mb-1">
-                    O que libera após a compra?
-                  </label>
-                  <select
-                    id="prod-access-type"
-                    value={accessType}
-                    onChange={(e) => setAccessType(e.target.value as 'link' | 'category')}
-                    className="w-full h-10 px-3 rounded-xl border border-[#4A0D2E]/18 bg-white text-sm focus:outline-none focus:border-[#F9412E]"
-                  >
-                    <option value="link">Abrir um link de acesso (Drive, Notion, site)</option>
-
-                  </select>
-                </div>
-
-                {accessType === 'link' ? (
-                  <div>
-                    <label htmlFor="prod-access-url" className="block text-xs font-semibold text-[#4A0D2E] mb-1">
-                      Link do conteúdo liberado
-                    </label>
-                    <input
-                      id="prod-access-url" required
-                      type="url"
-                      value={accessUrl}
-                      onChange={(e) => setAccessUrl(e.target.value)}
-                      placeholder="https://drive.google.com/..."
-                      className="w-full h-10 px-3 rounded-xl border border-[#4A0D2E]/18 text-sm focus:outline-none focus:border-[#F9412E]"
-                    />
-                  </div>
-                ) : (
-                  <div>
-                    <label htmlFor="prod-linked-cat" className="block text-xs font-semibold text-[#4A0D2E] mb-1">
-                      Categoria vinculada
-                    </label>
-                    <select
-                      id="prod-linked-cat"
-                      value={linkedCategoryId}
-                      onChange={(e) => setLinkedCategoryId(e.target.value)}
-                      className="w-full h-10 px-3 rounded-xl border border-[#4A0D2E]/18 bg-white text-sm focus:outline-none focus:border-[#F9412E]"
-                    >
-                      {categories.map((cat) => (
-                        <option key={cat.id} value={cat.id}>
-                          {cat.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
+              <label className="block text-sm font-semibold">Arquivos do pack
+                <input key={creatingProduct?'upload':'idle'} type="file" multiple accept="image/png" disabled={creatingProduct}
+                  onChange={e=>setPackFiles(Array.from(e.target.files??[]))} className="block mt-2 w-full border rounded-xl p-3"/>
+                <span className="text-xs font-normal">Selecione vários PNGs de até 4 MB cada ou adicione depois. {packFiles.length} selecionado(s).</span>
+              </label>
             </div>
           </div>
-
+          <fieldset className="space-y-3 rounded-xl border border-[#4A0D2E]/10 p-4 text-sm text-[#4A0D2E]">
+            <legend className="font-bold px-2">Webhook da Kiwify</legend>
+            <p>Informe o ID do produto. Depois de salvar, copie a URL exclusiva e configure o token no cartão do pack.</p>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <label className="grid gap-2">Token da Kiwify<input type="password" autoComplete="new-password" className="border rounded-xl p-3 min-w-0" value={kiwiSecret} placeholder="Opcional no cadastro" maxLength={1024} onChange={e=>setKiwiSecret(e.target.value)}/></label>
+              <label className="grid gap-2">ID do produto<input className="border rounded-xl p-3 min-w-0" value={kiwiProduct} required maxLength={200} onChange={e=>setKiwiProduct(e.target.value)}/></label>
+            </div>
+            <label className="flex gap-2"><input type="checkbox" checked={kiwiActive} onChange={e=>setKiwiActive(e.target.checked)}/> Receber eventos da Kiwify após configurar</label>
+          </fieldset>
           <div className="pt-1 flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-[#7A6671] inline-flex items-center gap-1.5">
               <Webhook className="w-3.5 h-3.5 text-[#F9412E]" />
-              <span>A URL do webhook será criada automaticamente ao salvar o produto.</span>
+              <span>Após salvar, confira os PNGs, configure o webhook exclusivo e clique em Exibir na Home.</span>
             </p>
             <button
               type="submit"
@@ -671,7 +598,7 @@ export function AdminHomeProducts({
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#F9412E] hover:bg-[#E13220] disabled:opacity-60 text-white text-sm font-semibold cursor-pointer transition-colors"
             >
               <Plus className="w-4 h-4" />
-              <span>{creatingProduct ? 'Cadastrando...' : 'Cadastrar produto e gerar webhook'}</span>
+              <span>{creatingProduct ? (progress||'Cadastrando...') : 'Cadastrar produto e gerar webhook'}</span>
             </button>
           </div>
         </form>
@@ -685,7 +612,7 @@ export function AdminHomeProducts({
               Produtos cadastrados ({products.length})
             </h2>
             <p className="text-xs sm:text-sm text-[#6E5A65]">
-              Copie a URL do webhook de cada produto e cole na sua plataforma de pagamento (evento: compra aprovada / reembolso).
+              Na Kiwify, crie um webhook para cada pack e selecione compra aprovada, reembolso e chargeback. Use o mesmo produto no checkout e no order bump.
             </p>
           </div>
         </div>
@@ -704,8 +631,6 @@ export function AdminHomeProducts({
             {products.map((product) => {
               const isEditing = editingId === product.id;
               const isBusy = busyProductId === product.id;
-              const webhookUrl = getWebhookUrl(product);
-              const isCopied = copiedWebhookId === product.id;
 
               return (
                 <div
@@ -760,38 +685,7 @@ export function AdminHomeProducts({
                         className="w-full h-10 px-3 rounded-xl border border-[#4A0D2E]/18 text-sm"
                       />
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <select
-                          value={editAccessType}
-                          onChange={(e) => setEditAccessType(e.target.value as 'link' | 'category')}
-                          className="h-10 px-3 rounded-xl border border-[#4A0D2E]/18 bg-white text-sm"
-                        >
-                          <option value="link">Link externo liberado</option>
-
-                        </select>
-                        {editAccessType === 'link' ? (
-                          <input
-                            type="url"
-                            required value={editAccessUrl}
-                            onChange={(e) => setEditAccessUrl(e.target.value)}
-                            placeholder="Link do conteúdo liberado"
-                            className="h-10 px-3 rounded-xl border border-[#4A0D2E]/18 text-sm"
-                          />
-                        ) : (
-                          <select
-                            value={editLinkedCatId}
-                            onChange={(e) => setEditLinkedCatId(e.target.value)}
-                            className="h-10 px-3 rounded-xl border border-[#4A0D2E]/18 bg-white text-sm"
-                          >
-                            {categories.map((cat) => (
-                              <option key={cat.id} value={cat.id}>
-                                {cat.name}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                      </div>
-
+                      {editAccessUrl && <input type="url" value={editAccessUrl} onChange={e=>setEditAccessUrl(e.target.value)}/>}
                       <div className="flex flex-wrap items-center gap-3">
                         <input
                           type="file"
@@ -919,99 +813,15 @@ export function AdminHomeProducts({
                               {product.accessType === 'category'
                                 ? categories.find((c) => c.id === product.linkedCategoryId)?.name ||
                                   'Categoria'
-                                : product.accessUrl || 'Acesso interno'}
+                                : product.accessUrl || 'PNGs individuais'}
                             </span>
                           </div>
                         </div>
                       </div>
 
-                      {/* Webhook URL & Simulation Box */}
-                      <div className="rounded-xl bg-[#FCFBF9] border border-[#4A0D2E]/10 p-4 space-y-3.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#4A0D2E]">
-                            <Webhook className="w-4 h-4 text-[#F9412E]" />
-                            <span>URL do Webhook (POST)</span>
-                          </span>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleRegenerateSecret(product.id)}
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#6E5A65] hover:text-[#4A0D2E] cursor-pointer"
-                          >
-                            <RefreshCw className="w-3 h-3" />
-                            <span>Gerar novo token</span>
-                          </button>
-                        </div>
-
-                        <div className="flex flex-col sm:flex-row gap-2">
-                          <input
-                            type="text"
-                            readOnly
-                            value={webhookUrl}
-                            onFocus={(e) => e.currentTarget.select()}
-                            className="flex-1 h-10 px-3 rounded-lg bg-white border border-[#4A0D2E]/15 font-mono text-xs text-[#2C081C]"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleCopyWebhook(product)}
-                            className="h-10 px-4 rounded-lg bg-[#4A0D2E] hover:bg-[#3A0924] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors"
-                          >
-                            {isCopied ? (
-                              <>
-                                <Check className="w-3.5 h-3.5" />
-                                <span>Copiada!</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5" />
-                                <span>Copiar URL</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-
-                        <p className="text-[11px] text-[#7A6671] leading-relaxed">
-                          Envie o e-mail, o status e o identificador da compra (transaction_id, order_id ou data.purchase.transaction).
-                        </p>
-
-                        {/* Local Webhook Simulator */}
-                        <div className="pt-3 border-t border-[#4A0D2E]/8 flex flex-col sm:flex-row gap-2 sm:items-center">
-                          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#4A0D2E] shrink-0">
-                            <FlaskConical className="w-3.5 h-3.5 text-[#F9412E]" />
-                            <span>Testar liberação:</span>
-                          </div>
-                          <input
-                            type="email"
-                            value={testEmailByProduct[product.id] || ''}
-                            onChange={(e) =>
-                              setTestEmailByProduct((prev) => ({
-                                ...prev,
-                                [product.id]: e.target.value,
-                              }))
-                            }
-                            placeholder="ex.: teste@colae.com"
-                            className="flex-1 h-9 px-3 rounded-lg bg-white border border-[#4A0D2E]/15 text-xs"
-                          />
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleSimulateWebhook(product.id, 'grant')}
-                              className="h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-                            >
-                              Liberar (compra)
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleSimulateWebhook(product.id, 'revoke')}
-                              className="h-9 px-3 rounded-lg border border-[#C82315]/30 text-[#C82315] hover:bg-[#FFF3F1] text-xs font-semibold cursor-pointer"
-                            >
-                              Revogar
-                            </button>
-                          </div>
-                        </div>
-
+                      <PackButton product={product.id} title={product.title} token={adminToken} styleClass="border rounded-xl px-4 py-3 font-semibold text-sm">Arquivos do pack</PackButton>
+                      <details className="group" open={opened===product.id} onToggle={e=>{if(e.currentTarget.open)setOpened(product.id);else setOpened(id=>id===product.id?'':id)}}><summary className="cursor-pointer text-sm font-semibold text-[#4A0D2E] py-2">Configurar Kiwify e ver logs</summary>{opened===product.id&&<CaktoPanel kiwi item={product} token={adminToken} logs={webhookLogs}/>}</details>
+                      <div>
                         {/* Unlocked Emails List */}
                         {product.unlockedEmails.length > 0 && (
                           <div className="pt-3 border-t border-[#4A0D2E]/8 space-y-2">
@@ -1049,40 +859,6 @@ export function AdminHomeProducts({
         )}
       </section>
 
-      {/* 4. Recent Webhook Events Log */}
-      {otherLogs.length > 0 && (
-        <section className="rounded-2xl bg-white border border-[#4A0D2E]/10 p-5 sm:p-6 space-y-3">
-          <h2 className="font-display font-bold text-base text-[#4A0D2E]">
-            Últimos eventos de webhook
-          </h2>
-          <div className="divide-y divide-[#4A0D2E]/8">
-            {otherLogs.slice(0, 10).map((log) => (
-              <div
-                key={log.id}
-                className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
-              >
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <span
-                    className={`px-2 py-0.5 rounded-md font-semibold ${
-                      log.action === 'grant'
-                        ? 'bg-emerald-50 text-emerald-700'
-                        : 'bg-[#FFF3F1] text-[#C82315]'
-                    }`}
-                  >
-                    {log.action === 'grant' ? 'Liberado' : 'Revogado'}
-                  </span>
-                  <span className="font-semibold text-[#2C081C] truncate">{log.email}</span>
-                  <span className="text-[#7A6671]">· {log.productTitle}</span>
-                  <span className="text-[#9E8B95] font-mono">({log.sourceEvent})</span>
-                </div>
-                <span className="text-[#7A6671] tabular-nums shrink-0">
-                  {formatDateTime(log.createdAt)}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
     </div>
   );
 }

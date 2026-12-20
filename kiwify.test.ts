@@ -16,14 +16,17 @@ registerKiwi(app,async()=>({token:'test',product:'demo',active:true}),async sale
   if(result.client) client=result.client;
   if(result.ignored)return 'ignored';
 },async(status,outcome)=>{receipts.push({status,outcome})});
+const packs:string[]=[];
+registerKiwi(app,async scope=>({token:'secret-'+scope,product:'sku-'+scope,active:true}),
+  async sale=>{packs.push(sale.productId+':'+sale.action)},async()=>{},true);
 app.use(express.json());
 const server=app.listen(0,'127.0.0.1');
 await once(server,'listening');
-async function send(changes={},key='test'){
+async function send(changes={},key='test',path='figurinhas'){
   const body=JSON.stringify({Product:{product_id:'demo'},Customer:{email:'A@example.invalid'},
     order_id:'one',order_status:'paid',webhook_event_type:'order_approved',...changes},null,2);
   const signature=createHmac('sha1',key).update(body).digest('hex');
-  return (await fetch('http://127.0.0.1:'+(server.address() as any).port+'/api/kiwify/figurinhas?signature='+signature,
+  return (await fetch('http://127.0.0.1:'+(server.address() as any).port+'/api/kiwify/'+path+'?signature='+signature,
     {method:'POST',headers:{'content-type':'application/json'},body})).status;
 }
 try {
@@ -59,5 +62,14 @@ try {
   assert.ok(!receipts.at(-1)!.outcome.includes('Boleto'));
   assert.equal(history.length,before);
   assert.equal(client.authorized,false);
+  const id='prod-abcd1234';
+  const sku={Product:{product_id:'sku-'+id}};
+  const route='products/'+id;
+  assert.equal(await send(sku,'secret-'+id,route),200);
+  assert.equal(await send({...sku,order_id:'other',is_order_bump:true},'secret-'+id,route),200);
+  assert.equal(await send(sku,'secret-prod-00000000','products/prod-00000000'),403);
+  assert.equal(await send(sku,'invalid',route),401);
+  assert.equal(await send({...sku,webhook_event_type:'order_refunded'},'secret-'+id,route),200);
+  assert.deepEqual(packs,[id+':grant',id+':grant',id+':revoke']);
   console.log('Kiwify HTTP OK');
 } finally {server.close()}
