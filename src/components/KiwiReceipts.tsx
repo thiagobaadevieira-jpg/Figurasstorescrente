@@ -40,13 +40,13 @@ export function KiwiReceipts({token}:{token:string}) {
       <h3 className="font-bold">Recebimentos da Kiwify</h3>
       <button type="button" onClick={()=>void refresh()} className="rounded-xl border px-3 py-2">Atualizar</button>
     </div>
-    <p>Envie o teste pelo painel da Kiwify. A simulação interna não aparece aqui.</p>
+    <p>Envie o teste pelo painel da Kiwify. O teste pode usar um ID fictício. Boleto e Pix gerados não liberam acesso.</p>
     <p className="text-xs">{failed?'Falha ao consultar. Confira sua sessão.':updated?'Atualizado às '+updated+' · Atualização a cada 5 s':'Consultando…'}</p>
     {updated&&!failed&&!items.length&&<p>Aguardando a primeira chamada.</p>}
     <ol className="max-h-64 overflow-auto divide-y">
       {items.map(row=><li key={row.slot} className="py-2">
         <div className="flex flex-wrap gap-2 text-xs">
-          <strong className={row.status===200?'text-green-700':'text-amber-800'}>HTTP {row.status}</strong>
+          <strong className={row.status<300?'text-green-700':'text-amber-800'}>HTTP {row.status}</strong>
           {new Date(row.received_at).toLocaleString('pt-BR')}
         </div>
         {row.outcome}

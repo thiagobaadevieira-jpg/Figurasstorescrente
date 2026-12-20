@@ -47,5 +47,17 @@ try {
   assert.deepEqual(receipts.slice(0,6).map(r=>r.status),[401,403,204,422,200,200]);
   assert.match(receipts[5].outcome,/repetido/);
   assert.ok(!JSON.stringify(receipts).includes('@'));
+  const before=history.length;
+  const boleto={webhook_event_type:'billet_created',order_status:'waiting_payment'};
+  assert.equal(await send({...boleto,Product:{product_id:'fake'}}),403);
+  assert.match(receipts.at(-1)!.outcome,/Boleto gerado.*diferente/);
+  assert.equal(await send({...boleto,Product:{}}),403);
+  assert.match(receipts.at(-1)!.outcome,/Boleto gerado.*ausente/);
+  assert.equal(await send(boleto),204);
+  assert.match(receipts.at(-1)!.outcome,/Boleto gerado.*Recebido/);
+  assert.equal(await send(boleto,'wrong'),401);
+  assert.ok(!receipts.at(-1)!.outcome.includes('Boleto'));
+  assert.equal(history.length,before);
+  assert.equal(client.authorized,false);
   console.log('Kiwify HTTP OK');
 } finally {server.close()}

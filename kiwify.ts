@@ -3,6 +3,14 @@ import express from 'express';
 
 export const kiwiId = 'figurinhas-kiwify';
 
+const names = new Map([
+  ['billet_created','Boleto gerado'],['boleto_gerado','Boleto gerado'],['boleto_created','Boleto gerado'],
+  ['pix_created','Pix gerado'],['pix_gerado','Pix gerado'],['order_approved','Compra aprovada'],
+  ['order_refunded','Reembolso'],['order_rejected','Compra recusada'],['order_refused','Compra recusada'],
+  ['chargeback','Chargeback'],['order_chargeback','Chargeback'],['cart_abandoned','Carrinho abandonado'],
+  ['subscription_canceled','Assinatura cancelada']
+]);
+
 export function parseKiwi(raw: Buffer, signature: unknown, token: string, product: string) {
   if (!token || !product) return {status:503};
   if (!Buffer.isBuffer(raw) || typeof signature !== 'string' || !/^[a-f0-9]{40}$/i.test(signature))
@@ -11,15 +19,17 @@ export function parseKiwi(raw: Buffer, signature: unknown, token: string, produc
   if (!timingSafeEqual(expected, Buffer.from(signature,'hex'))) return {status:401};
   let body;
   try { body = JSON.parse(raw.toString('utf8')); } catch { return {status:400}; }
-  if (body?.Product?.product_id !== product) return {status:403};
-  const event = body.webhook_event_type;
+  const event = body?.webhook_event_type;
+  const label = names.get(event) ?? 'Evento não identificado';
+  const received = body?.Product?.product_id;
+  if (received !== product) return {status:403,label,missing:!received};
   const grant = event === 'order_approved';
-  if (!grant && !['order_refunded','chargeback','order_chargeback'].includes(event)) return {status:204};
-  if (grant && body.order_status !== 'paid') return {status:422};
+  if (!grant && !['order_refunded','chargeback','order_chargeback'].includes(event)) return {status:204,label};
+  if (grant && body.order_status !== 'paid') return {status:422,label};
   const email = typeof body.Customer?.email === 'string' ? body.Customer.email.trim().toLowerCase() : '';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 ||
       typeof body.order_id !== 'string' || !body.order_id.trim() || body.order_id.length > 150)
-    return {status:422};
+    return {status:422,label};
   return {status:200, sale:{
     id:'whl-'+randomUUID(), productId:kiwiId, productTitle:'Figurinhas para Stories · Kiwify',
     orderId:'kiwify:'+body.order_id.trim(), email, action:grant?'grant':'revoke',
@@ -53,18 +63,18 @@ export function registerKiwi(app:express.Express, config:()=>Promise<{token:stri
       const result=parseKiwi(req.body,req.query.signature,settings.token,settings.product);
       if(!result.sale) {
         const reasons:Record<number,string>={
-          204:'Evento ignorado pelas regras de acesso',
+          204:'Recebido sem alterar o acesso',
           400:'JSON inválido',
           401:req.query.signature?'Assinatura inválida. Confira o token':'Assinatura ausente',
-          403:'ID do produto ausente ou diferente do cadastrado',
+          403:result.missing?'ID do produto ausente. Acesso inalterado':'ID do produto diferente. Acesso inalterado',
           422:'Pedido, e-mail ou status de pagamento inválido',
           503:'Configuração incompleta'
         };
-        return finish(result.status,reasons[result.status]??'Evento recusado');
+        return finish(result.status,(result.label ? result.label+' · ' : '')+(reasons[result.status]??'Evento recusado'));
       }
       try {
         const outcome=await save(result.sale);
-        return finish(200,result.sale.sourceEvent+' · '+(outcome==='ignored'?'Evento repetido ou fora de ordem':'Evento processado'));
+        return finish(200,(names.get(result.sale.sourceEvent)??'Evento')+' · '+(outcome==='ignored'?'Evento repetido ou fora de ordem':'Evento processado'));
       } catch { return finish(503,'Falha ao registrar a compra'); }
     });
   });
