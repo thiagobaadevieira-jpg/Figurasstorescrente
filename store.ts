@@ -157,12 +157,8 @@ export async function syncMedia(jwt:string,before:DatabaseSchema|undefined,after
     if(!upload.ok) throw Error('Storage upload')
     if(process.env.VERCEL){
       const bytes=fs.readFileSync(path)
-      // Only skip the database copy once the private reader can verify this upload.
-      if(process.env.SUPABASE_SECRET_KEY){
-        const remote=await downloadMedia(file).catch(()=>null)
-        if(remote?.equals(bytes))continue
-      }
-      await cacheMedia(file,bytes)
+      await makeThumb(bytes).then(b=>saveThumb(file,b)).catch(()=>{})
+      if(!upload.headers.get('etag')&&!(await privateObject(file)).equals(bytes))throw Error('Storage verification failed')
     }
   }
 }
@@ -180,23 +176,26 @@ export async function verifyAdmin(jwt:string){
 export async function signOut(jwt:string){
   return (await fetch(authUrl+'/logout?scope=local',{method:'POST',headers:{apikey:publicKey,Authorization:'Bearer '+jwt},signal:AbortSignal.timeout(5000)})).ok
 }
-export async function downloadMedia(file:string){
-  const [row]=await sql`select content from colae.preview_media_cache where filename=${file}`
-  if(row) return Buffer.from(row.content)
-  const key=process.env.SUPABASE_SECRET_KEY
-  if(!key) throw Error('Missing storage configuration')
-  const response=await fetch(storage+'/object/authenticated/colae-media/'+encodeURIComponent(file),{headers:{apikey:key},signal:AbortSignal.timeout(12000)})
-  if(response.status===404) return null
-  if(!response.ok) throw Error('Storage unavailable')
-  return Buffer.from(await response.arrayBuffer())
+async function privateObject(file:string){
+  const ticket=randomBytes(32).toString('hex')
+  await sql`with expired as (delete from colae.media_tickets where expires_at<=now())
+    insert into colae.media_tickets(digest,filename) values(${digest(ticket)},${file})`
+  const response=await fetch('https://gahyugxpiquwjldfyail.supabase.co/functions/v1/colae-private-media',{
+    method:'POST',headers:{'x-colae-ticket':ticket},redirect:'error',signal:AbortSignal.timeout(12000)})
+  if(!response.ok)throw Error('Private Storage unavailable')
+  const bytes=Buffer.from(await response.arrayBuffer())
+  if(!bytes.length)throw Error('Empty object')
+  return bytes
 }
 
-export async function cacheMedia(file:string,bytes:Buffer){
-  await sql.begin(async tx=>{
-    await tx`delete from colae.preview_media_cache where filename=${file}`
-    await tx`insert into colae.preview_media_cache(filename,content) values (${file},${bytes})`
-  })
-  if(process.env.VERCEL)await makeThumb(bytes).then(b=>saveThumb(file,b)).catch(()=>{});
+async function originalOrBackup(file:string){
+  try{return await privateObject(file)}
+  catch(error){
+    const [backup]=await sql`select content from colae.preview_media_cache where filename=${file}`
+    if(!backup)throw error
+    console.warn('Colae media fallback')
+    return Buffer.from(backup.content)
+  }
 }
 
 // nextval is never rolled back or reused, even if an upload fails.
@@ -280,8 +279,22 @@ export async function ownedProducts(email:string) {
   return rows.map(r=>r.product_id);
 }
 
-export async function addPng(product:string,name:string,content:Buffer,thumb:Buffer) {
-  await sql`insert into colae.pack_png(product_id,name,content,thumb) values(${product},${name},${content},${thumb})`;
+export async function addPng(product:string,name:string,content:Buffer,thumb:Buffer,jwt:string) {
+  const [existing]=await sql`select 1 from colae.pack_png where product_id=${product} and name=${name}`
+  if(existing)throw Object.assign(Error('Duplicate file'),{code:'23505'})
+  const file='pack-'+randomBytes(20).toString('hex')+'.png'
+  const headers={apikey:publicKey,Authorization:'Bearer '+jwt}
+  const url=storage+'/object/colae-media/'+file
+  const response=await fetch(url,{method:'POST',headers:{...headers,'Content-Type':'image/png'},
+    body:new Uint8Array(content),signal:AbortSignal.timeout(20000)})
+  if(!response.ok)throw Error('Pack upload failed')
+  try{
+    if(!(await privateObject(file)).equals(content))throw Error('Pack integrity check failed')
+    await sql`insert into colae.pack_png(product_id,name,storage_file,thumb) values(${product},${name},${file},${thumb})`;
+  }catch(error){
+    if((error as any).code==='23505'||(error as any).code==='23503')await sql`insert into colae.pending_media_deletions(filename) values(${file}) on conflict do nothing`.catch(()=>{});
+    throw error;
+  }
 }
 export async function removePng(product:string,id:string) {
   return sql.begin(async tx=>{
@@ -297,8 +310,10 @@ export async function packFiles(product:string,id:string,admin:boolean,email:str
     join colae.clients c on c.id=a.client_id join colae.products p on p.id=a.product_id
     where a.product_id=${product} and c.email=${email} and c.data->>'authorized'='true' and p.data->>'active'='true')`;
   if(!id)return sql`select id,name from colae.pack_png where product_id=${product} and ${allowed} order by created_at,id`;
-  return sql`select name,${sql(thumb?'thumb':'content')} as bytes from colae.pack_png
+  const rows=await sql`select name,storage_file,${sql(thumb?'thumb':'content')} as bytes from colae.pack_png
     where product_id=${product} and id=${id}::uuid and ${allowed}`;
+  if(rows.length&&!thumb&&rows[0].storage_file)rows[0].bytes=await privateObject(rows[0].storage_file);
+  return rows;
 }
 
 const visibleCategories=()=>sql`(c.id,c.data->>'name') not in (
@@ -379,7 +394,7 @@ export async function mediaBytes(file:string,thumb:boolean,token:string,admin:bo
   if(!admin&&!token)return null;
   const auth=admin?sql`true`:sql`exists(select 1 from colae.client_sessions x join colae.clients c on c.id=x.client_id
     where x.digest=${digest(token)} and x.expires_at>now() and c.data->>'authorized'='true')`;
-  const [row]=await sql`select ${thumb?sql`coalesce(t.content,m.content)`:sql`m.content`} as bytes,t.content is not null as ready
+  const [row]=await sql`select ${thumb?sql`coalesce(t.content,m.content)`:sql`null::bytea`} as bytes,t.content is not null as ready
     from (select ${file}::text as filename) f left join colae.preview_media_cache m using(filename)
     left join colae.thumbnails t using(filename)
     where ${auth} and (exists(select 1 from colae.stickers s where data->>'filename'=f.filename and ${visibleStickers()})
@@ -387,10 +402,10 @@ export async function mediaBytes(file:string,thumb:boolean,token:string,admin:bo
       or exists(select 1 from colae.banners where data->>'filename'=f.filename)
       or exists(select 1 from colae.products where data->>'coverFilename'=f.filename and (${admin} or (data->>'active')::boolean)))`;
   if(!row)return null;
-  const bytes=row.bytes??await downloadMedia(file);
+  const bytes=row.bytes??await originalOrBackup(file);
   if(!bytes||!thumb||row.ready)return bytes;
   const small=await makeThumb(bytes);
-  if(row.bytes)await saveThumb(file,small).catch(()=>{});
+  await saveThumb(file,small).catch(()=>{});
   return small;
 }
 const makeThumb=(bytes:Buffer)=>sharp(bytes).rotate().resize(320,320,{fit:'inside',withoutEnlargement:true}).webp({quality:80}).toBuffer();

@@ -643,7 +643,7 @@ export async function startServer() {
         if((await image.metadata()).format!=='png')return res.sendStatus(415);
         const thumb=await image.resize(240,240,{fit:'inside',withoutEnlargement:true}).webp().toBuffer();
         const name=Buffer.from(req.file.originalname,'latin1').toString('utf8').replace(/[^\p{L}\p{N}_. -]/gu,'_').slice(0,150);
-        await addPng(product,name.replace(/\.png$/i,'')+'.png',bytes,thumb);
+        await addPng(product,name.replace(/\.png$/i,'')+'.png',bytes,thumb,res.locals.admin.jwt);
         res.json({ok:true});
       } catch(err:any){res.sendStatus(err.code==='23505'?409:422);}
     });
