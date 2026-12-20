@@ -1,3 +1,4 @@
+import {KiwiReceipts} from './KiwiReceipts';
 import { useEffect, useState } from 'react';
 import type { WebhookLog } from '../types';
 
@@ -76,6 +77,7 @@ export function CaktoPanel({token, logs, kiwi=false}: {token:string; logs:Webhoo
       </fieldset>
     </form>}
     <p role="status">{message}</p>
+    {kiwi && <KiwiReceipts token={token} />}
     <h3 className="font-bold">Eventos recentes de Figurinhas</h3>
     {!recent.length && <p>Nenhum evento de Figurinhas entre os últimos 30 recebidos.</p>}
     {recent.map(log=><p className="break-words" key={log.id}>{new Date(log.createdAt).toLocaleString('pt-BR')} · {log.sourceEvent} · {log.email}</p>)}

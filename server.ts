@@ -1,6 +1,6 @@
 import {registerKiwi,simulateKiwi} from './kiwify.js';
 import {parseSale,decide} from './cakto.js';
-import {integration,saveIntegration,recordSale} from './store.js';
+import {logReceipt,receipts,integration,saveIntegration,recordSale} from './store.js';
 import {reserveStickerIds,previewOnly,verifyAdmin,signOut,downloadMedia,syncMedia,authenticate, persist, readStore, orderState} from './store.js';
 import sharp from 'sharp';
 import crypto from 'crypto';
@@ -496,7 +496,7 @@ export async function startServer() {
   committed=db=await readStore();
   const app = express();
   const live = () => !previewOnly && process.env.VERCEL_ENV === 'production';
-  registerKiwi(app,async()=>live()?integration('kiwify'):null,recordSale);
+  registerKiwi(app,async()=>live()?integration('kiwify'):null,recordSale,async(status,outcome)=>{if(live())await logReceipt(status,outcome)});
   app.use(express.json({limit:'2mb'}));
 
   app.use('/api',async(req,res,next)=>{
@@ -510,6 +510,10 @@ export async function startServer() {
     }
     next()
   })
+  app.get('/api/admin/kiwify/receipts',requireAdmin,async(_req,res)=>{
+    if(!live())return res.sendStatus(403);
+    try {res.json(await receipts());} catch {res.sendStatus(503);}
+  });
   for (const provider of ['kiwify','cakto'] as const) {
     const path = '/api/admin/'+provider;
     app.get(path,requireAdmin,async (_req,res)=>{

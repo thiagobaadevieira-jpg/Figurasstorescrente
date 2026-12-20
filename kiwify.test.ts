@@ -8,12 +8,14 @@ process.env.KIWIFY_FIGURINHAS_TOKEN='test';
 process.env.KIWIFY_FIGURINHAS_PRODUCT_ID='demo';
 const app=express();
 let client:any;
+const receipts:{status:number;outcome:string}[]=[];
 const history:ReturnType<typeof simulateKiwi>[]=[];
 registerKiwi(app,async()=>({token:'test',product:'demo',active:true}),async sale=>{
   const result=decide(sale,history,client);
   if(!result.ignored) history.push(sale);
   if(result.client) client=result.client;
-});
+  if(result.ignored)return 'ignored';
+},async(status,outcome)=>{receipts.push({status,outcome})});
 app.use(express.json());
 const server=app.listen(0,'127.0.0.1');
 await once(server,'listening');
@@ -42,5 +44,8 @@ try {
   await send();
   assert.equal(client.authorized,false);
   assert.equal(decide(simulateKiwi(),[]).client.authorized,true);
+  assert.deepEqual(receipts.slice(0,6).map(r=>r.status),[401,403,204,422,200,200]);
+  assert.match(receipts[5].outcome,/repetido/);
+  assert.ok(!JSON.stringify(receipts).includes('@'));
   console.log('Kiwify HTTP OK');
 } finally {server.close()}

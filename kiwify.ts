@@ -34,14 +34,38 @@ export function simulateKiwi(token='demo',product='demo') {
 }
 
 export function registerKiwi(app:express.Express, config:()=>Promise<{token:string,product:string,active:boolean}|null>,
-  save:(sale:ReturnType<typeof simulateKiwi>)=>Promise<void>) {
-  app.post('/api/kiwify/figurinhas',express.raw({type:'application/json',limit:'256kb',inflate:false}),async(req,res)=>{
+  save:(sale:ReturnType<typeof simulateKiwi>)=>Promise<void|string>,
+  log:(status:number,outcome:string)=>Promise<void>) {
+  const raw=express.raw({type:'application/json',limit:'256kb',inflate:false});
+  app.post('/api/kiwify/figurinhas',(req,res)=>{
     res.setHeader('Cache-Control','no-store');
-    const settings=await config().catch(()=>null);
-    if (!settings?.active) return res.sendStatus(503);
-    const result=parseKiwi(req.body,req.query.signature,settings.token,settings.product);
-    if (!result.sale) return res.sendStatus(result.status);
-    try { await save(result.sale); res.json({ok:true}); }
-    catch { res.sendStatus(503); }
+    async function finish(status:number, outcome:string) {
+      try { await log(status,outcome); }
+      catch { console.warn('Falha ao registrar recebimento Kiwify',status); }
+      if(status===200) return res.json({ok:true});
+      return res.sendStatus(status);
+    }
+    raw(req,res,async error=>{
+      if(error) return finish(error.status===413?413:400,'Corpo inválido ou acima do limite');
+      if(!Buffer.isBuffer(req.body)) return finish(415,'Esperado conteúdo JSON');
+      const settings=await config().catch(()=>null);
+      if(!settings?.active) return finish(503,'Integração inativa ou configuração indisponível');
+      const result=parseKiwi(req.body,req.query.signature,settings.token,settings.product);
+      if(!result.sale) {
+        const reasons:Record<number,string>={
+          204:'Evento ignorado pelas regras de acesso',
+          400:'JSON inválido',
+          401:req.query.signature?'Assinatura inválida. Confira o token':'Assinatura ausente',
+          403:'ID do produto ausente ou diferente do cadastrado',
+          422:'Pedido, e-mail ou status de pagamento inválido',
+          503:'Configuração incompleta'
+        };
+        return finish(result.status,reasons[result.status]??'Evento recusado');
+      }
+      try {
+        const outcome=await save(result.sale);
+        return finish(200,result.sale.sourceEvent+' · '+(outcome==='ignored'?'Evento repetido ou fora de ordem':'Evento processado'));
+      } catch { return finish(503,'Falha ao registrar a compra'); }
+    });
   });
 }

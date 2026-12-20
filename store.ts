@@ -168,7 +168,7 @@ export async function reserveStickerIds(count:number):Promise<string[]>{
 import {decide, mainId, parseSale} from './cakto.js';
 
 export async function recordSale(sale: NonNullable<ReturnType<typeof parseSale>['sale']>) {
-  await sql.begin(async tx => {
+  return await sql.begin(async tx => {
     // Serialize with the editor and invalidate snapshots taken before this sale.
     const [lock] = await tx`select revision from colae.app_settings where id='main' for update`;
     if (!lock) throw Error('Configuração ausente');
@@ -176,7 +176,7 @@ export async function recordSale(sale: NonNullable<ReturnType<typeof parseSale>[
       and (data->>'email'=${sale.email} or data->>'orderId'=${sale.orderId})`;
     const [client] = await tx`select data from colae.clients where email=${sale.email}`;
     const result = decide(sale, rows.map(row => row.data), client?.data);
-    if (result.ignored) return;
+    if (result.ignored) return 'ignored';
     if (result.client) {
       await tx`insert into colae.clients(id,data) values (${result.client.id},${tx.json(result.client)})
         on conflict(id) do update set data=excluded.data`;
@@ -197,4 +197,11 @@ export async function integration(p:Provider) {
 
 export async function saveIntegration(p:Provider, token:string, product:string, active:boolean) {
   await sql`select colae.write_integration(${p},${token},${product},${active})`;
+}
+
+export async function logReceipt(status:number,outcome:string) {
+  await sql`select colae.record_kiwify_receipt(${status}::integer,${outcome})`;
+}
+export async function receipts() {
+  return sql`select slot,received_at,status,outcome from colae.kiwify_receipts order by received_at desc limit 30`;
 }
