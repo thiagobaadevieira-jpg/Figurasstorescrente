@@ -140,18 +140,6 @@ export function ClientCatalog({
   }, [clientEmail, adminToken]);
 
   useEffect(()=>{
-    let active=true
-    const refresh=()=>api.getCatalog(clientEmail, adminToken || undefined).then(data=>{
-      if(active) {
-        setProducts(data.products || []);
-        setGridDarkness(data.settings?.gridDarkness ?? defaultGridDarkness);
-      }
-    }).catch(()=>{})
-    window.addEventListener('focus',refresh)
-    return ()=>{ active=false; window.removeEventListener('focus',refresh) }
-  },[clientEmail,adminToken]);
-
-  useEffect(()=>{
     if(activeTab!=='home'||!clientEmail||adminToken||!products.length)return;
     const controller=new AbortController();
     const owned=products.filter(p=>p.unlocked).map(p=>p.id).sort().join(',');
@@ -161,6 +149,7 @@ export function ClientCatalog({
       pending=true;
       try{
         const response=await fetch('/api/client/owned',{headers:{'x-client-email':clientEmail!},signal:controller.signal});
+        if(response.status===401)window.dispatchEvent(new Event('client-expired'));
         if(!response.ok)return;
         const ids=await response.json();
         if(Array.isArray(ids)&&ids.sort().join(',')!==owned){
@@ -169,9 +158,10 @@ export function ClientCatalog({
         }
       }catch{}finally{pending=false}
     }
-    const timer=setInterval(check,15000);
+    const timer=setInterval(check,30000);
+    window.addEventListener('focus',check);
     document.addEventListener('visibilitychange',check);
-    return ()=>{controller.abort();clearInterval(timer);document.removeEventListener('visibilitychange',check)};
+    return ()=>{controller.abort();clearInterval(timer);window.removeEventListener('focus',check);document.removeEventListener('visibilitychange',check)};
   },[activeTab,clientEmail,adminToken,products]);
 
   useEffect(() => {

@@ -53,6 +53,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          globIgnores:['**/AdminPanel-*.js','**/ClientCatalog-*.js'],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//],
           runtimeCaching: [
@@ -84,21 +85,6 @@ export default defineConfig(() => {
                 },
               },
             },
-            {
-              urlPattern: /\/uploads\/.*\.png$/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'colae-stickers-png-cache',
-                expiration: {
-                  maxEntries: 200,
-                  maxAgeSeconds: 60 * 60 * 24 * 30,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-
           ],
         },
         devOptions: {

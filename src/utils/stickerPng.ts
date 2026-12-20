@@ -720,7 +720,7 @@ export async function renderPresetToPngBlob(presetKey: string): Promise<Blob> {
 let prepared: {url: string; promise: Promise<Blob>} | undefined;
 
 async function prepareUpload(url: string): Promise<Blob> {
-  const response = await fetch(url, {cache: 'force-cache'});
+  const response = await fetch(url, {cache: 'no-store'});
   if (!response.ok) throw new Error('Falha ao carregar figurinha');
   const original = await response.blob();
   if (original.type === 'image/png') return original;

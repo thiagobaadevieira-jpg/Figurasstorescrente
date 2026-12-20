@@ -13,6 +13,7 @@ async function requestJson<T>(url: string, options: RequestInit = {}): Promise<T
   const res = await fetch(url, options);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if(res.status===401&&url.startsWith('/api/catalog')&&!new Headers(options.headers).has('Authorization'))window.dispatchEvent(new Event('client-expired'));
     throw new Error(typeof data?.error === 'string' ? data.error : 'Não foi possível completar a operação.');
   }
   return data as T;
@@ -94,11 +95,11 @@ export const api = {
     });
   },
 
-  adminLogin(email:string,password: string): Promise<{ ok: boolean; token: string }> {
+  adminLogin(email:string,password: string,code:string): Promise<{ mfa?:boolean; ok: boolean; token: string }> {
     return requestJson('/api/admin/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email,password }),
+      body: JSON.stringify({ email,password,code }),
     });
   },
 

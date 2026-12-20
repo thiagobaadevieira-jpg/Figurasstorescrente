@@ -12,14 +12,40 @@ const sql=postgres({host, port:6543, user:'colae_app.gahyugxpiquwjldfyail',passw
   database:'postgres', ssl:{ca:fs.readFileSync('supabase-ca.crt','utf8'),servername:host},
   prepare:false,max:4,connect_timeout:8,idle_timeout:20})
 const authUrl='https://gahyugxpiquwjldfyail.supabase.co/auth/v1'
-export async function authenticate(email:string,password:string){
+function verified(user:any){
+  return user.factors?.find((f:any)=>f.status==='verified'&&f.factor_type==='totp')
+}
+async function factorRequest(jwt:string,path:string,body?:object){
+  const r=await fetch(authUrl+path,{method:body?'POST':'GET',headers:{apikey:publicKey,Authorization:'Bearer '+jwt,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(10000)})
+  if(!r.ok)throw Error('Falha na verificação')
+  return r.json()
+}
+export async function setupFactor(jwt:string,enroll:boolean){
+  if(verified(await factorRequest(jwt,'/user')))return {enabled:true}
+  if(!enroll)return {enabled:false}
+  const f=await factorRequest(jwt,'/factors',{factor_type:'totp',friendly_name:'Colae '+Date.now()})
+  const svg=String(f.totp.qr_code);
+  return {id:f.id,qr:svg.startsWith('data:image/svg+xml')?svg:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)}
+}
+export async function confirmFactor(jwt:string,id:string,code:string){
+  if(!/^[a-f0-9-]{36}$/i.test(id)||!/^\d{6}$/.test(code))throw Error('Código inválido')
+  const path='/factors/'+id
+  const challenge=await factorRequest(jwt,path+'/challenge',{})
+  const session=await factorRequest(jwt,path+'/verify',{challenge_id:challenge.id,code})
+  if(!session.access_token||!await verifyAdmin(session.access_token))throw Error('Sessão inválida')
+  return {jwt:String(session.access_token),expires:Date.now()+session.expires_in*1000}
+}
+export async function authenticate(email:string,password:string,code:string){
   const response=await fetch(authUrl+'/token?grant_type=password',{
     method:'POST',headers:{apikey:'sb_publishable_VrrAq99zIneXjqqmJS1grw_oNJl_CZB','Content-Type':'application/json'},
     body:JSON.stringify({email,password}),signal:AbortSignal.timeout(10000)})
   if(!response.ok) return false
   const {user,access_token,expires_in}=await response.json()
   const roles=await sql`select user_id from colae.admin_roles where user_id=${user.id}`
-  return roles.length===1 ? {jwt:access_token as string,expires:Date.now()+expires_in*1000} : false
+  if(roles.length!==1)return false
+  const factor=verified(user)
+  if(factor)return code?confirmFactor(access_token,factor.id,code):'mfa' as const
+  return {jwt:access_token as string,expires:Date.now()+expires_in*1000}
 }
 
 type Order={id:string,product:string,email:string,active:boolean}
@@ -42,7 +68,7 @@ export async function readStore():Promise<DatabaseSchema>{
     (select jsonb_agg(s.data || jsonb_build_object('copyCount',coalesce(t.copies,0)) order by s.data->>'createdAt' desc,s.id)
      from colae.stickers s left join colae.sticker_stats t using(id)
      where not (s.data->>'kind'='preset' and s.id ~ '^stk-(0[1-9]|1[0-9]|20)$')) as stickers,
-    (select jsonb_agg(p.data || jsonb_build_object('accessUrl',d.url,'webhookSecret',w.secret,
+    (select jsonb_agg(p.data || jsonb_build_object('accessUrl',d.url,'webhookSecret',${process.env.VERCEL ? sql`null::text` : sql`w.secret`},
        'unlockedEmails',coalesce((select jsonb_agg(c.email) from colae.product_access a join colae.clients c on a.client_id=c.id where a.product_id=p.id),'[]'::jsonb)) order by (p.data->>'order')::int)
      from colae.products p join colae.product_deliveries d using(id) join colae.webhook_secrets w using(id)) as products,
     (select jsonb_agg(data order by received_at desc) from (select * from colae.webhook_events order by received_at desc limit 30) recent) as logs
@@ -77,13 +103,15 @@ export async function persist(before:DatabaseSchema,after:DatabaseSchema,order?:
         const data={...item} as Record<string,any>
         const {id,copyCount,accessUrl,webhookSecret,unlockedEmails}=data
         for(const key of ['copyCount','accessUrl','webhookSecret','unlockedEmails']) delete data[key]
-        await tx`insert into ${table}(id,data) values (${id},${tx.json(data)}) on conflict(id) do update set data=excluded.data`
-        if(name==='stickers') await tx`insert into colae.sticker_stats values(${id},${copyCount}) on conflict(id) do update set copies=excluded.copies`
+        if(name==='clients'&&original.has(id)&&process.env.VERCEL){
+          await tx`update colae.clients set data=colae.clients.data || (${tx.json(data)}::jsonb - 'accessCount' - 'lastAccessAt') where id=${id}`;
+        }else await tx`insert into ${table}(id,data) values (${id},${tx.json(data)}) on conflict(id) do update set data=excluded.data`
+        if(name==='stickers') await tx`insert into colae.sticker_stats values(${id},${copyCount}) on conflict(id) do nothing`
         if(name==='products'){
           if(data.active && !accessUrl && !((await tx`select id from colae.pack_png where product_id=${id} limit 1`).length))
             throw Error('Pack vazio');
           await tx`insert into colae.product_deliveries values(${id},${accessUrl}) on conflict(id) do update set url=excluded.url`
-          await tx`insert into colae.webhook_secrets values(${id},${webhookSecret}) on conflict(id) do update set secret=excluded.secret`
+          if(webhookSecret)await tx`insert into colae.webhook_secrets values(${id},${webhookSecret}) on conflict(id) do update set secret=excluded.secret`
           await tx`delete from colae.product_access where product_id=${id} and client_id not in
             (select id from colae.clients where email=any(select jsonb_array_elements_text(${tx.json(unlockedEmails)}::jsonb)))`
           await tx`insert into colae.product_access select ${id},id from colae.clients where email=any(select jsonb_array_elements_text(${tx.json(unlockedEmails)}::jsonb)) on conflict do nothing`
@@ -127,7 +155,15 @@ export async function syncMedia(jwt:string,before:DatabaseSchema|undefined,after
     const type=file.endsWith('.avif')?'image/avif':file.endsWith('.png')?'image/png':file.endsWith('.webp')?'image/webp':'image/jpeg'
     const upload=await fetch(object,{method:'POST',headers:{...headers,'Content-Type':type,'x-upsert':'true'},body:fs.readFileSync(path),signal:AbortSignal.timeout(30000)})
     if(!upload.ok) throw Error('Storage upload')
-    if(process.env.VERCEL) await cacheMedia(file,fs.readFileSync(path))
+    if(process.env.VERCEL){
+      const bytes=fs.readFileSync(path)
+      // Only skip the database copy once the private reader can verify this upload.
+      if(process.env.SUPABASE_SECRET_KEY){
+        const remote=await downloadMedia(file).catch(()=>null)
+        if(remote?.equals(bytes))continue
+      }
+      await cacheMedia(file,bytes)
+    }
   }
 }
 const publicKey='sb_publishable_VrrAq99zIneXjqqmJS1grw_oNJl_CZB'
@@ -136,7 +172,9 @@ export async function verifyAdmin(jwt:string){
   const resp=await fetch(authUrl+'/user',{headers:{apikey:publicKey,Authorization:'Bearer '+jwt},signal:AbortSignal.timeout(5000)})
   if(!resp.ok) return false
   const user=await resp.json()
-  const sid=JSON.parse(Buffer.from(jwt.split('.')[1],'base64url').toString()).session_id
+  const claims=JSON.parse(Buffer.from(jwt.split('.')[1],'base64url').toString())
+  if(verified(user)&&claims.aal!=='aal2')return false
+  const sid=claims.session_id
   return !!sid && (await sql`select 1 where colae.is_live_admin(${user.id}::uuid,${sid}::uuid)`).length===1
 }
 export async function signOut(jwt:string){
@@ -158,6 +196,7 @@ export async function cacheMedia(file:string,bytes:Buffer){
     await tx`delete from colae.preview_media_cache where filename=${file}`
     await tx`insert into colae.preview_media_cache(filename,content) values (${file},${bytes})`
   })
+  if(process.env.VERCEL)await makeThumb(bytes).then(b=>saveThumb(file,b)).catch(()=>{});
 }
 
 // nextval is never rolled back or reused, even if an upload fails.
@@ -260,4 +299,101 @@ export async function packFiles(product:string,id:string,admin:boolean,email:str
   if(!id)return sql`select id,name from colae.pack_png where product_id=${product} and ${allowed} order by created_at,id`;
   return sql`select name,${sql(thumb?'thumb':'content')} as bytes from colae.pack_png
     where product_id=${product} and id=${id}::uuid and ${allowed}`;
+}
+
+const visibleCategories=()=>sql`(c.id,c.data->>'name') not in (
+        ('cat-bom-dia','Bom Dia & Rotina'),('cat-engajamento','Engajamento & CTA'),
+        ('cat-vendas','Vendas & Agenda'),('cat-estetica','Estética & Mood'),('cat-fds','Fim de Semana'))
+      or exists(select 1 from colae.stickers s where s.category_id=c.id and s.data->>'kind'='upload')`;
+const visibleStickers=()=>sql`not (s.data->>'kind'='preset' and s.id ~ '^stk-(0[1-9]|1[0-9]|20)$')`;
+
+import {createHash,randomBytes} from 'node:crypto';
+import sharp from 'sharp';
+const digest=(v:string)=>createHash('sha256').update(v).digest('hex');
+
+export async function loginAllowed(key:string,limit:number){
+  const [row]=await sql`insert into colae.login_windows as w values(${digest(key)},1,now())
+    on conflict(fingerprint) do update set
+    hits=case when w.started<now()-interval '10 minutes' then 1 else w.hits+1 end,
+    started=case when w.started<now()-interval '10 minutes' then now() else w.started end
+    returning hits`;
+  return row.hits<=limit;
+}
+
+export async function signInClient(email:string,old:string){
+  const token=randomBytes(32).toString('hex');
+  return sql.begin(async tx=>{
+    const [client]=await tx`update colae.clients set data=data || jsonb_build_object(
+      'lastAccessAt',now(),'accessCount',coalesce((data->>'accessCount')::int,0)+1)
+      where email=${email} and data->>'authorized'='true'
+        and (id<>'cli-demo-1' or email<>'cliente@colae.com.br') returning id`;
+    if(!client)return null;
+    await tx`delete from colae.client_sessions where expires_at<=now() or digest=${digest(old)}`;
+    await tx`delete from colae.login_windows where started<now()-interval '1 day'`;
+    await tx`insert into colae.client_sessions values (${digest(token)},${client.id},now()+interval '30 days')`;
+    return token;
+  });
+}
+export async function endClientSession(token:string){
+  await sql`delete from colae.client_sessions where digest=${digest(token)}`;
+}
+export async function sessionEmail(token:string){
+  if(!token)return '';
+  const [row]=await sql`select c.email from colae.client_sessions s join colae.clients c on c.id=s.client_id
+    where s.digest=${digest(token)} and s.expires_at>now() and c.data->>'authorized'='true'`;
+  return String(row?.email??'');
+}
+export async function publicSummary(){
+  const [row]=await sql`select data->>'welcomeMessage' as message,
+    (select count(*)::int from colae.categories c where ${visibleCategories()}) as categories,
+    (select count(*)::int from colae.stickers s where ${visibleStickers()}) as stickers
+    from colae.app_settings where id='main'`;
+  return {accessMode:'restricted',welcomeMessage:row.message,categoryCount:row.categories,stickerCount:row.stickers};
+}
+
+export async function customerCatalog(email:string){
+  const [row]=await sql`select jsonb_build_object('accessMode','restricted','welcomeMessage',data->>'welcomeMessage','gridDarkness',data->'gridDarkness') as settings,
+    (select data from colae.banners where id='home') as banner,
+    (select json_agg(c.data order by (c.data->>'order')::int) from colae.categories c where ${visibleCategories()}) as categories,
+    (select json_agg(s.data order by s.data->>'createdAt' desc,s.id) from colae.stickers s where ${visibleStickers()}) as stickers,
+    (select json_object_agg(id,copies) from colae.sticker_stats) as counts,
+    (select json_agg(json_build_object('id',p.id,'title',p.data->>'title','description',p.data->>'description',
+      'coverUrl',p.data->>'coverUrl','salesUrl',p.data->>'salesUrl','priceLabel',p.data->>'priceLabel',
+      'accessType',p.data->>'accessType','linkedCategoryId',p.data->>'linkedCategoryId','order',p.data->'order',
+      'unlocked',a.client_id is not null,'accessUrl',d.url) order by (p.data->>'order')::int)
+      from colae.products p left join colae.product_access a on a.product_id=p.id
+      and a.client_id=(select id from colae.clients where email=${email} and data->>'authorized'='true')
+      left join colae.product_deliveries d on d.id=a.product_id where (p.data->>'active')::boolean) as products
+    from colae.app_settings where id='main'`;
+  const {title,subtitle,ctaLabel,imageUrl}=row.banner??{};
+  return {settings:row.settings,homeBanner:{title,subtitle,ctaLabel,imageUrl},categories:row.categories??[],
+    stickers:(row.stickers??[]).map((s:any)=>({...s,copyCount:row.counts?.[s.id]??0})),products:row.products??[]};
+}
+export async function copyOne(id:string){
+  const [row]=await sql`insert into colae.sticker_stats as t(id,copies)
+    select id,1 from colae.stickers s where id=${id} and ${visibleStickers()}
+    on conflict(id) do update set copies=t.copies+1 returning copies`;
+  return row?.copies;
+}
+export async function mediaBytes(file:string,thumb:boolean,token:string,admin:boolean){
+  if(!admin&&!token)return null;
+  const auth=admin?sql`true`:sql`exists(select 1 from colae.client_sessions x join colae.clients c on c.id=x.client_id
+    where x.digest=${digest(token)} and x.expires_at>now() and c.data->>'authorized'='true')`;
+  const [row]=await sql`select ${thumb?sql`coalesce(t.content,m.content)`:sql`m.content`} as bytes,t.content is not null as ready
+    from (select ${file}::text as filename) f left join colae.preview_media_cache m using(filename)
+    left join colae.thumbnails t using(filename)
+    where ${auth} and (exists(select 1 from colae.stickers s where data->>'filename'=f.filename and ${visibleStickers()})
+      or exists(select 1 from colae.categories where data->>'coverFilename'=f.filename)
+      or exists(select 1 from colae.banners where data->>'filename'=f.filename)
+      or exists(select 1 from colae.products where data->>'coverFilename'=f.filename and (${admin} or (data->>'active')::boolean)))`;
+  if(!row)return null;
+  const bytes=row.bytes??await downloadMedia(file);
+  if(!bytes||!thumb||row.ready)return bytes;
+  const small=await makeThumb(bytes);
+  if(row.bytes)await saveThumb(file,small).catch(()=>{});
+  return small;
+}
+const makeThumb=(bytes:Buffer)=>sharp(bytes).rotate().resize(320,320,{fit:'inside',withoutEnlargement:true}).webp({quality:80}).toBuffer();
+async function saveThumb(file:string,bytes:Buffer){
+  await sql`insert into colae.thumbnails values(${file},${bytes}) on conflict do nothing`;
 }

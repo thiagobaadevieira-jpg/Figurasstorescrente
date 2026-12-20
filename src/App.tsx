@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { lazy, useEffect, useState } from 'react';
 import { api } from './api';
-import { AdminPanel } from './components/AdminPanel';
-import { ClientCatalog } from './components/ClientCatalog';
+const AdminPanel = lazy(()=>import('./components/AdminPanel').then(m=>({default:m.AdminPanel})));
+const ClientCatalog = lazy(()=>import('./components/ClientCatalog').then(m=>({default:m.ClientCatalog})));
 import { ClientLogin } from './components/ClientLogin';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
@@ -70,7 +70,16 @@ export default function App() {
     navigateTo('client-catalog');
   }
 
+  useEffect(()=>{
+    const expired=()=>{if(view==='client-catalog'&&!isAdminPreview)clearClient()};
+    window.addEventListener('client-expired',expired);
+    return ()=>window.removeEventListener('client-expired',expired);
+  },[view,isAdminPreview]);
   function handleClientLogout() {
+    if(!isAdminPreview)void fetch('/api/client/logout',{method:'POST',keepalive:true}).catch(()=>{});
+    clearClient();
+  }
+  function clearClient() {
     setClientEmail(null);
     setIsAdminPreview(false);
     try {
@@ -124,7 +133,7 @@ export default function App() {
         <ClientCatalog
           clientEmail={clientEmail || 'Prévia do Administrador'}
           isAdminPreview={isAdminPreview && Boolean(adminToken)}
-          adminToken={adminToken}
+          adminToken={isAdminPreview?adminToken:null}
           onLogout={handleClientLogout}
           onOpenAdmin={() => {
             setIsAdminPreview(false);

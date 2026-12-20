@@ -1,3 +1,4 @@
+import {AdminMfa} from './AdminMfa';
 import {uploadBatches} from '../utils/uploadBatches';
 import { defaultGridDarkness, gridTone } from '../utils/gridTone';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
@@ -88,6 +89,8 @@ export function AdminPanel({
   onExitToClient,
   onPreviewAsClient,
 }: AdminPanelProps) {
+  const [mfa,setMfa]=useState(false);
+  const [code,setCode]=useState('');
   const [adminEmail,setAdminEmail]=useState('');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -204,7 +207,9 @@ export function AdminPanel({
     setLoginError(null);
     setLoggingIn(true);
     try {
-      const res = await api.adminLogin(adminEmail,password);
+      const res = await api.adminLogin(adminEmail,password,code);
+      if(res.mfa){setMfa(true);return}
+      setMfa(false);setCode('');
       setPassword('');
       onAuthenticated(res.token);
     } catch (err) {
@@ -568,6 +573,7 @@ export function AdminPanel({
                 />
               </div>
 
+              {mfa&&<label>Código do autenticador<input required autoComplete="one-time-code" inputMode="numeric" maxLength={6} className="block border rounded-xl w-full p-3" value={code} onChange={e=>setCode(e.target.value)}/></label>}
               {loginError && (
                 <p role="alert" className="text-sm font-medium text-[#C82315]">
                   {loginError}
@@ -1508,6 +1514,7 @@ export function AdminPanel({
               onSubmit={handleSaveSettings}
               className="max-w-xl rounded-2xl bg-white border border-[#4A0D2E]/10 p-6 space-y-5"
             >
+              <AdminMfa token={adminToken!}/>
               <div>
                 <label htmlFor="welcome-msg" className="block text-sm font-semibold text-[#4A0D2E] mb-1.5">
                   Mensagem da tela de acesso do cliente

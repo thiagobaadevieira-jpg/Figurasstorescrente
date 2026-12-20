@@ -1,7 +1,8 @@
+import {loginAllowed,signInClient,endClientSession,sessionEmail,publicSummary,customerCatalog,copyOne,mediaBytes} from './store.js';
 import {registerKiwi,simulateKiwi} from './kiwify.js';
 import {parseSale,decide} from './cakto.js';
 import {addPng,packFiles,removePng,ownedProducts,logReceipt,receipts,integration,saveIntegration,recordSale} from './store.js';
-import {reserveStickerIds,previewOnly,verifyAdmin,signOut,downloadMedia,syncMedia,authenticate, persist, readStore, orderState} from './store.js';
+import {setupFactor,confirmFactor,reserveStickerIds,previewOnly,verifyAdmin,signOut,syncMedia,authenticate, persist, readStore, orderState} from './store.js';
 import sharp from 'sharp';
 import crypto from 'crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -191,10 +192,19 @@ function writes(req:Request,res:Response,next:NextFunction){
     })
   })
 }
+const cookieOptions={secure:true,httpOnly:true,sameSite:'strict' as const,path:'/'};
+function cookie(req:Request,name:string){
+  return req.headers.cookie?.split(/;\s*/).find(x=>x.startsWith(name+'='))?.slice(name.length+1)??'';
+}
+function clientToken(req:Request){
+  return cookie(req,'__Host-colae-client');
+}
 function getBearerToken(req: Request): string | undefined {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) return undefined;
-  return header.slice('Bearer '.length).trim();
+  const value=header.slice('Bearer '.length).trim();
+  if(process.env.VERCEL)return value==='session'?cookie(req,'__Host-colae-admin'):undefined;
+  return value;
 }
 
 function requireAdmin(req: Request, res: Response, next: NextFunction): void {
@@ -481,31 +491,39 @@ async function convertSticker(buffer: Buffer, options: NonNullable<ReturnType<ty
     .toBuffer({resolveWithObject: true});
 }
 
-function mediaSignature(until:string){
-  return crypto.createHmac('sha256',process.env.COLAE_PASSWORD!).update('colae-media-v1:'+until).digest('hex')
+function mediaSignature(until:string,jwt:string){
+  return crypto.createHmac('sha256',process.env.COLAE_PASSWORD!).update('colae-admin-media-v2:'+until+':'+jwt).digest('hex')
 }
 function allowMedia(res:Response){
   if(!process.env.VERCEL || previewOnly) return
-  const until=String(Date.now()+3600000)
-  res.cookie('__Host-colae-media',until+'.'+mediaSignature(until),{maxAge:3600000,httpOnly:true,secure:true,sameSite:'strict',path:'/'})
+  const until=String(Date.now()+900000)
+  res.cookie('__Host-colae-media',until+'.'+mediaSignature(until,res.locals.admin.jwt),{maxAge:900000,httpOnly:true,secure:true,sameSite:'strict',path:'/'})
 }
 function mediaAllowed(req:Request){
   const match=req.headers.cookie?.match(/(?:^|; *)__Host-colae-media=([0-9]{13})[.]([a-f0-9]{64})(?:;|$)/)
-  return !!match && Number(match[1])>Date.now() && safeTokenCompare(match[2],mediaSignature(match[1]))
+  return !!match && Number(match[1])>Date.now() && safeTokenCompare(match[2],mediaSignature(match[1],cookie(req,'__Host-colae-admin')))
 }
 export async function startServer() {
-  committed=db=await readStore();
+  if(!process.env.VERCEL||previewOnly)committed=db=await readStore();
   const app = express();
   const live = () => !previewOnly && process.env.VERCEL_ENV === 'production';
   registerKiwi(app,async()=>live()?integration('kiwify'):null,recordSale,async(status,outcome)=>{if(live())await logReceipt(status,outcome)});
   registerKiwi(app,async scope=>live()?integration(scope):null,recordSale,
     async(status,outcome,scope)=>{if(live())await logReceipt(status,outcome,scope)},true);
+  app.disable('x-powered-by');
   app.use(express.json({limit:'2mb'}));
 
   app.use('/api',async(req,res,next)=>{
     res.setHeader('Cache-Control','private, no-store')
-    if(process.env.VERCEL && (/^\/webhooks/i.test(req.path) || /\/test-webhook/i.test(req.path))) return res.sendStatus(403)
-    if(previewOnly && req.path==='/admin/login') return res.sendStatus(403)
+    if(process.env.VERCEL && (/^\/webhooks/i.test(req.path) || /\/(test-webhook|regenerate-secret)/i.test(req.path))) return res.sendStatus(403)
+    if(previewOnly && /^\/admin\/login\/?$/i.test(req.path)) return res.sendStatus(403)
+    if(process.env.VERCEL&&!previewOnly&&req.method==='POST'&&['/admin/login','/client/access'].includes(req.path.toLowerCase().replace(/\/$/,''))){
+      const ip=String(req.headers['x-vercel-forwarded-for']||req.headers['x-forwarded-for']||req.ip).split(',')[0];
+      try{
+        if(!await loginAllowed(req.path.toLowerCase().replace(/\/$/,'')+':'+ip,req.path.toLowerCase().includes('admin')?12:60))
+          return res.status(429).json({error:'Muitas tentativas. Aguarde dez minutos.'});
+      }catch{return res.sendStatus(503)}
+    }
     const token=getBearerToken(req)
     if(token && !previewOnly){
       try {if(await verifyAdmin(token)) res.locals.admin={jwt:token}}
@@ -513,6 +531,46 @@ export async function startServer() {
     }
     next()
   })
+  if(process.env.VERCEL&&!previewOnly){
+    app.get('/api/public/settings',async (_req,res)=>{
+      try {const start=performance.now();const data=await publicSummary();res.set('Server-Timing','settings;dur='+(performance.now()-start).toFixed(1));res.json(data)}catch{res.sendStatus(503)}
+    });
+    app.post('/api/client/access',async(req,res)=>{
+      const email=typeof req.body?.email==='string'?req.body.email.trim().toLowerCase():'';
+      if(email.length>254||!isValidEmail(email))return res.status(400).json({error:'Digite um e-mail válido.'});
+      try{
+        const token=await signInClient(email,clientToken(req));
+        if(!token)return res.status(403).json({error:'Confira o e-mail da compra ou fale com o suporte.'});
+        res.cookie('__Host-colae-client',token,{...cookieOptions,maxAge:30*86400000});
+        res.json({ok:true,email});
+      }catch{res.sendStatus(503)}
+    });
+    app.post('/api/client/logout',async(req,res)=>{
+      res.clearCookie('__Host-colae-client',cookieOptions);
+      try{if(clientToken(req))await endClientSession(clientToken(req));res.sendStatus(204)}catch{res.sendStatus(503)}
+    });
+    app.use(['/api/catalog','/api/pack','/api/client/owned','/api/stickers'],async(req,res,next)=>{
+      if(res.locals.admin)return next();
+      try{
+        const email=await sessionEmail(clientToken(req));
+        const given=String(req.headers['x-client-email']??'').trim().toLowerCase();
+        if(!email||(given&&given!==email))return res.status(401).json({error:'Entre novamente com o e-mail da compra.'});
+        req.headers['x-client-email']=email;
+        next();
+      }catch{res.sendStatus(503)}
+    });
+    app.get('/api/catalog',async(req,res,next)=>{
+      if(res.locals.admin)return next();
+      try{const start=performance.now();const data=await customerCatalog(String(req.headers['x-client-email']));res.set('Server-Timing','catalog;dur='+(performance.now()-start).toFixed(1));res.json(data)}catch{res.sendStatus(503)}
+    });
+    app.post('/api/stickers/:id/copy',async(req,res)=>{
+      try{
+        const count=await copyOne(String(req.params.id));
+        if(count==null)return res.sendStatus(404);
+        res.json({ok:true,copyCount:count});
+      }catch{res.sendStatus(503)}
+    });
+  }
   app.get(['/api/admin/kiwify/receipts','/api/admin/kiwify/products/:id/receipts'],requireAdmin,async(_req,res)=>{
     const scope=(_req.params as any).id??'kiwify';
     if(!live())return res.sendStatus(403);
@@ -615,20 +673,39 @@ export async function startServer() {
     if(!isValidEmail(email)||!live())return res.sendStatus(403);
     try {res.json(await ownedProducts(email));}catch{res.sendStatus(503);}
   });
-  app.use('/api',writes);
+  app.get('/api/admin/mfa',requireAdmin,async(_,res)=>{
+    try{res.json(await setupFactor(res.locals.admin.jwt,false))}catch{res.sendStatus(503)}
+  });
+  app.post('/api/admin/mfa/enroll',requireAdmin,async(_,res)=>{
+    try{res.json(await setupFactor(res.locals.admin.jwt,true))}catch{res.sendStatus(400)}
+  });
+  app.post('/api/admin/mfa/verify',requireAdmin,async(req,res)=>{
+    try{
+      const valid=await confirmFactor(res.locals.admin.jwt,String(req.body.id),String(req.body.code));
+      res.cookie('__Host-colae-admin',valid.jwt,{...cookieOptions,maxAge:Math.max(1,valid.expires-Date.now())});
+      res.json({enabled:true});
+    }catch{res.sendStatus(400)}
+  });
+  app.get('/api/admin/me',requireAdmin,(_req,res)=>res.json({ok:true}));
+  app.use('/api',(req,res,next)=>{
+    if(process.env.VERCEL&&!previewOnly&&!res.locals.admin&&!['/admin/login','/admin/logout'].includes(req.path))
+      return res.sendStatus(401);
+    return writes(req,res,next);
+  });
   if(process.env.VERCEL) app.get(['/uploads/:file','/preview/:file'],async(req,res)=>{
     const file=req.params.file
     if(previewOnly || !/^[a-zA-Z0-9_-]+[.](png|jpg|jpeg|avif|webp)$/i.test(file)) return res.sendStatus(404)
     try {
-      if(!mediaAllowed(req)) return res.sendStatus(401)
-      const active=await readStore()
-      if(![active.homeBanner.filename,...active.products.filter(p=>p.active).map(p=>p.coverFilename),...active.categories.map(c=>c.coverFilename),...active.stickers.map(s=>s.filename)].includes(file)) return res.sendStatus(404)
-      const bytes=await downloadMedia(file)
-      if(!bytes) return res.sendStatus(404)
-      const thumb=req.path.startsWith('/preview/')
-      res.set({'Cache-Control':'private, max-age=600','X-Content-Type-Options':'nosniff'})
-      res.type(thumb?'webp':file.split('.').pop()!)
-      res.send(thumb?await sharp(bytes).rotate().resize(320,320,{fit:'inside',withoutEnlargement:true}).webp().toBuffer():bytes)
+      const thumb=req.path.startsWith('/preview/');
+      let admin=mediaAllowed(req);
+      const jwt=cookie(req,'__Host-colae-admin');
+      if(!admin&&!clientToken(req)&&jwt&&await verifyAdmin(jwt)){
+        res.locals.admin={jwt};allowMedia(res);admin=true;
+      }
+      const bytes=await mediaBytes(file,thumb,clientToken(req),admin);
+      if(!bytes)return res.sendStatus(404);
+      res.set({'Cache-Control':thumb?'private, no-cache, must-revalidate':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff'});
+      res.type(thumb?'webp':file.split('.').pop()!).send(bytes);
     } catch {res.sendStatus(503)}
   })
 
@@ -811,24 +888,25 @@ export async function startServer() {
       res.status(400).json({ error: 'Informe a senha de administrador.' });
       return;
     }
-    const valid = await authenticate(String(req.body.email||'').trim(),password).catch(()=>false as const);
+    const valid = await authenticate(String(req.body.email||'').trim(),password,String(req.body.code||'')).catch(()=>false as const);
+    if(valid==='mfa')return res.json({mfa:true});
     if (!valid) {
-      res.status(401).json({ error: 'Senha incorreta. Tente novamente.' });
+      res.status(401).json({ error: 'Confira a senha e o código, se ativado.' });
       return;
     }
-    const token = valid.jwt;
-    res.json({ ok: true, token });
+    if(process.env.VERCEL)res.cookie('__Host-colae-admin',valid.jwt,{...cookieOptions,maxAge:Math.max(1,valid.expires-Date.now())});
+    res.json({ok:true,token:process.env.VERCEL?'session':valid.jwt});
   });
 
   app.post('/api/admin/logout', async (req, res) => {
     const token = getBearerToken(req);
+    res.clearCookie('__Host-colae-admin',cookieOptions);
+    res.clearCookie('__Host-colae-media',cookieOptions);
     if (token && res.locals.admin && !(await signOut(token).catch(()=>false))) return res.sendStatus(503);
     res.json({ ok: true });
   });
 
-  app.get('/api/admin/me', requireAdmin, (_req, res) => {
-    res.json({ ok: true });
-  });
+
 
   // Admin overview
   app.get('/api/admin/overview', requireAdmin, (_req, res) => {
@@ -847,7 +925,7 @@ export async function startServer() {
         subtitle: db.homeBanner.subtitle,
         ctaLabel: db.homeBanner.ctaLabel,
       },
-      products: sortedProducts.map(({ coverFilename: _unused, ...rest }) => rest),
+      products: sortedProducts.map(({ coverFilename: _unused, webhookSecret:_private, ...rest }) => rest),
       webhookLogs: db.webhookLogs,
       stats: {
         totalStickers: db.stickers.length,
@@ -1319,7 +1397,7 @@ export async function startServer() {
 
       db.products.push(record);
       saveDb(db);
-      const { coverFilename: _unused, ...publicRecord } = record;
+      const { coverFilename: _unused, webhookSecret:_private, ...publicRecord } = record;
       res.status(201).json(publicRecord);
     });
   });
