@@ -7,6 +7,7 @@ export function CaktoPanel({token, logs, kiwi=false}: {token:string; logs:Webhoo
   const provider = kiwi ? 'kiwify' : 'cakto';
   const label = kiwi ? 'Kiwify' : 'Cakto';
   const url = 'https://colae-stories.vercel.app/api/'+provider+'/figurinhas';
+  const [showLogs,setShowLogs]=useState(false);
   const [secret,setSecret]=useState('');
   const [product,setProduct]=useState('');
   const [active,setActive]=useState(true);
@@ -73,13 +74,18 @@ export function CaktoPanel({token, logs, kiwi=false}: {token:string; logs:Webhoo
           <button type="submit" className="rounded-xl bg-[#FF4234] text-white font-semibold px-4 py-3">Salvar configuração</button>
           <button type="button" disabled={!saved.configured || !!secret || saved.product!==product || saved.active!==active}
             className="rounded-xl border px-4 py-3 disabled:opacity-50" onClick={()=>run(true)}>Testar integração</button>
+          <button type="button" aria-expanded={showLogs} aria-controls="kiwify-logs"
+            className="rounded-xl border px-4 py-3 aria-expanded:bg-[#4A0D2E] aria-expanded:text-white"
+            onClick={()=>setShowLogs(open=>!open)}>Logs</button>
         </div>
       </fieldset>
     </form>}
     <p role="status">{message}</p>
-    {kiwi && <KiwiReceipts token={token} />}
+    <div id="kiwify-logs" hidden={!showLogs} className="space-y-3">
+    {showLogs && kiwi && <KiwiReceipts token={token} />}
     <h3 className="font-bold">Eventos recentes de Figurinhas</h3>
     {!recent.length && <p>Nenhum evento de Figurinhas entre os últimos 30 recebidos.</p>}
-    {recent.map(log=><p className="break-words" key={log.id}>{new Date(log.createdAt).toLocaleString('pt-BR')} · {log.sourceEvent} · {log.email}</p>)}
+    {showLogs && recent.map(log=><p className="break-words" key={log.id}>{new Date(log.createdAt).toLocaleString('pt-BR')} · {log.sourceEvent} · {log.email}</p>)}
+    </div>
   </section>;
 }

@@ -53,6 +53,7 @@ export function AdminHomeProducts({
   onNotice,
 }: AdminHomeProductsProps) {
   // Home Banner form state
+  const otherLogs = webhookLogs.filter(log=>log.productId!=='figurinhas-kiwify');
   const [bannerTitle, setBannerTitle] = useState(homeBanner.title);
   const [bannerSubtitle, setBannerSubtitle] = useState(homeBanner.subtitle);
   const [bannerCta, setBannerCta] = useState(homeBanner.ctaLabel);
@@ -1049,13 +1050,13 @@ export function AdminHomeProducts({
       </section>
 
       {/* 4. Recent Webhook Events Log */}
-      {webhookLogs.length > 0 && (
+      {otherLogs.length > 0 && (
         <section className="rounded-2xl bg-white border border-[#4A0D2E]/10 p-5 sm:p-6 space-y-3">
           <h2 className="font-display font-bold text-base text-[#4A0D2E]">
             Últimos eventos de webhook
           </h2>
           <div className="divide-y divide-[#4A0D2E]/8">
-            {webhookLogs.slice(0, 10).map((log) => (
+            {otherLogs.slice(0, 10).map((log) => (
               <div
                 key={log.id}
                 className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
