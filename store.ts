@@ -164,3 +164,24 @@ export async function reserveStickerIds(count:number):Promise<string[]>{
   const rows=await sql`select nextval('colae.sticker_number_seq')::text as id from generate_series(1,${count}::int)`
   return rows.map(row=>String(row.id))
 }
+
+import {decide, mainId, parseSale} from './cakto.js';
+
+export async function recordSale(sale: NonNullable<ReturnType<typeof parseSale>['sale']>) {
+  await sql.begin(async tx => {
+    // Serialize with the editor and invalidate snapshots taken before this sale.
+    const [lock] = await tx`select revision from colae.app_settings where id='main' for update`;
+    if (!lock) throw Error('Configuração ausente');
+    const rows = await tx`select data from colae.webhook_events where data->>'productId' in (${mainId},'figurinhas-kiwify')
+      and (data->>'email'=${sale.email} or data->>'orderId'=${sale.orderId})`;
+    const [client] = await tx`select data from colae.clients where email=${sale.email}`;
+    const result = decide(sale, rows.map(row => row.data), client?.data);
+    if (result.ignored) return;
+    if (result.client) {
+      await tx`insert into colae.clients(id,data) values (${result.client.id},${tx.json(result.client)})
+        on conflict(id) do update set data=excluded.data`;
+    }
+    await tx`insert into colae.webhook_events(id,data) values (${sale.id},${tx.json(sale)})`;
+    await tx`update colae.app_settings set revision=revision+1 where id='main'`;
+  });
+}

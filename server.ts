@@ -1,3 +1,6 @@
+import {registerKiwi,simulateKiwi} from './kiwify.js';
+import {parseSale,decide} from './cakto.js';
+import {recordSale} from './store.js';
 import {reserveStickerIds,previewOnly,verifyAdmin,signOut,downloadMedia,syncMedia,authenticate, persist, readStore, orderState} from './store.js';
 import sharp from 'sharp';
 import crypto from 'crypto';
@@ -492,6 +495,9 @@ function mediaAllowed(req:Request){
 export async function startServer() {
   committed=db=await readStore();
   const app = express();
+  const kiwiEnabled = () => !previewOnly && process.env.VERCEL_ENV === 'production' &&
+    Boolean(process.env.KIWIFY_FIGURINHAS_TOKEN && process.env.KIWIFY_FIGURINHAS_PRODUCT_ID);
+  registerKiwi(app, kiwiEnabled, recordSale);
   app.use(express.json({limit:'2mb'}));
 
   app.use('/api',async(req,res,next)=>{
@@ -505,6 +511,32 @@ export async function startServer() {
     }
     next()
   })
+  app.get('/api/admin/kiwify', requireAdmin, (_req,res) => {
+    res.json({enabled:kiwiEnabled()});
+  });
+  app.post('/api/admin/kiwify/simulate', requireAdmin, (_req,res) => {
+    res.json({ok:decide(simulateKiwi(), []).client?.authorized === true});
+  });
+  const enabled = () => !previewOnly && process.env.VERCEL_ENV === 'production' &&
+    Boolean(process.env.CAKTO_FIGURINHAS_SECRET);
+  app.post('/api/cakto/figurinhas', async (req,res) => {
+    if (!enabled()) return res.sendStatus(503);
+    const result = parseSale(req.body, process.env.CAKTO_FIGURINHAS_SECRET!, process.env.CAKTO_FIGURINHAS_PRODUCT_ID);
+    if (!result.sale) return res.sendStatus(result.status);
+    try {
+      await recordSale(result.sale);
+      res.json({ok:true});
+    } catch { res.sendStatus(503); }
+  });
+  app.get('/api/admin/cakto', requireAdmin, (_req,res) => {
+    res.json({enabled:enabled()});
+  });
+  app.post('/api/admin/cakto/simulate', requireAdmin, (_req,res) => {
+    const sale = parseSale({secret:'demo', event:'purchase_approved', data:{
+      status:'paid',id:'demo',customer:{email:'teste@example.invalid'}
+    }},'demo').sale!;
+    res.json({ok:decide(sale, []).client?.authorized === true});
+  });
   app.use('/api',writes);
   if(process.env.VERCEL) app.get(['/uploads/:file','/preview/:file'],async(req,res)=>{
     const file=req.params.file
@@ -1009,7 +1041,7 @@ export async function startServer() {
       }
       const existing = db.clients.find((c) => c.email.toLowerCase() === email);
       if (existing) {
-        existing.authorized = true;
+        Object.assign(existing, {authorized:true,caktoManaged:false});
       } else {
         const record: ClientRecord = {
           id: `cli-${crypto.randomUUID().slice(0, 8)}`,
@@ -1040,7 +1072,7 @@ export async function startServer() {
       return;
     }
     if (typeof req.body?.authorized === 'boolean') {
-      client.authorized = req.body.authorized;
+      Object.assign(client, {authorized:req.body.authorized,caktoManaged:false});
     }
     saveDb(db);
     res.json(client);

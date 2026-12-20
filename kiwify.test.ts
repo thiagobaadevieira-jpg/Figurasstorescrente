@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import {createHmac} from 'node:crypto';
+import express from 'express';
+import {once} from 'node:events';
+import {registerKiwi,simulateKiwi} from './kiwify.js';
+import {decide} from './cakto.js';
+process.env.KIWIFY_FIGURINHAS_TOKEN='test';
+process.env.KIWIFY_FIGURINHAS_PRODUCT_ID='demo';
+const app=express();
+let client:any;
+const history:ReturnType<typeof simulateKiwi>[]=[];
+registerKiwi(app,()=>true,async sale=>{
+  const result=decide(sale,history,client);
+  if(!result.ignored) history.push(sale);
+  if(result.client) client=result.client;
+});
+app.use(express.json());
+const server=app.listen(0,'127.0.0.1');
+await once(server,'listening');
+async function send(changes={},key='test'){
+  const body=JSON.stringify({Product:{product_id:'demo'},Customer:{email:'A@example.invalid'},
+    order_id:'one',order_status:'paid',webhook_event_type:'order_approved',...changes},null,2);
+  const signature=createHmac('sha1',key).update(body).digest('hex');
+  return (await fetch('http://127.0.0.1:'+(server.address() as any).port+'/api/kiwify/figurinhas?signature='+signature,
+    {method:'POST',headers:{'content-type':'application/json'},body})).status;
+}
+try {
+  assert.equal(await send({},'invalid'),401);
+  assert.equal(await send({Product:{product_id:'other'}}),403);
+  assert.equal(await send({webhook_event_type:'pix_created'}),204);
+  assert.equal(await send({order_status:'waiting_payment'}),422);
+  assert.equal(history.length,0);
+  assert.equal(await send(),200);
+  assert.equal(client.authorized,true);
+  assert.equal(await send(),200);
+  assert.equal(history.length,1);
+  assert.equal(await send({order_id:'two'}),200);
+  assert.equal(await send({webhook_event_type:'order_refunded',order_status:'refunded'}),200);
+  assert.equal(client.authorized,true);
+  assert.equal(await send({order_id:'two',webhook_event_type:'chargeback',order_status:'chargedback'}),200);
+  assert.equal(client.authorized,false);
+  await send();
+  assert.equal(client.authorized,false);
+  assert.equal(decide(simulateKiwi(),[]).client.authorized,true);
+  console.log('Kiwify HTTP OK');
+} finally {server.close()}
