@@ -8,14 +8,18 @@ export async function uploadPngs(product:string,token:string,files:File[],progre
   for(const [index,file] of files.entries()){
     progress('Enviando '+(index+1)+' de '+files.length);
     try{
-      if(file.size>4194304||!file.name.toLowerCase().endsWith('.png')) throw Error();
+      if(file.size>4194304){failed.push(file.name+' — ultrapassa 4 MB');continue}
+      if(!file.size||!file.name.toLowerCase().endsWith('.png')){failed.push(file.name+' — selecione um PNG válido');continue}
       const body=new FormData();
       body.append('file',file);
       const r=await fetch('/api/admin/pack/'+product,{method:'POST',headers:{Authorization:'Bearer '+token},body});
-      if(!r.ok)throw Error();
-    }catch{failed.push(file.name)}
+      if(!r.ok){
+        const reason:Record<number,string>={400:'arquivo não recebido',401:'entre novamente no painel',403:'envio sem autorização',409:'já existe um arquivo com esse nome',413:'ultrapassa 4 MB',415:'formato diferente de PNG',422:'imagem inválida ou grande demais',502:'falha no armazenamento privado',503:'falha ao salvar no banco'};
+        failed.push(file.name+' — '+(reason[r.status]||'falha no envio')+' ('+r.status+')');
+      }
+    }catch{failed.push(file.name+' — confira a conexão')}
   }
-  return failed.length?'Confira formato, tamanho ou nome repetido. Falharam: '+failed.join(', '):'';
+  return failed.length?'Falha no envio: '+failed.join(', '):'';
 }
 
 function Tile({row,read,remove}:{row:Row;read:(id:string,thumb:boolean)=>Promise<Blob>;remove?:(id:string)=>void}){
@@ -80,14 +84,19 @@ export function PackFiles({product,title,token,email}:Props){
     }catch{setNotice('Não foi possível remover.')}
   }
   return <div className="space-y-3 text-sm">
-    {token&&<label className="block">Adicionar PNGs · até 4 MB por imagem
-      <input type="file" multiple accept="image/png" className="block w-full my-2" disabled={busy}
+    {token&&<label className="block">
+      <span className="block mb-2">Arquivos do pack · até 4 MB por imagem</span>
+      <span className="relative inline-flex rounded-xl bg-[#F9412E] px-5 py-3 text-white font-semibold focus-within:ring-2 focus-within:ring-[#4A0D2E]">
+      {busy?'Enviando…':'+ Adicionar PNGs'}
+      <input aria-label="Adicionar PNGs" type="file" multiple accept="image/png" className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" disabled={busy}
         onChange={async e=>{
           const files=Array.from(e.target.files??[]); e.target.value='';
           setBusy(true);
           await load(await uploadPngs(product,token,files,setNotice));
           setBusy(false);
         }}/>
+      </span>
+      <span className="block text-xs mt-2">O envio começa ao selecionar os arquivos.</span>
     </label>}
     <p aria-live="polite" className="break-words">{notice||title+' · '+rows.length+' PNG(s)'}</p>
     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
