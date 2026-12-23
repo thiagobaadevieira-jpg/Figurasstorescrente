@@ -636,14 +636,20 @@ export async function startServer() {
     if(!live())return res.sendStatus(403);
     const product=String(req.params.product);
     pngUpload.single('file')(req,res,async error=>{
-      if(error||!req.file)return res.sendStatus(400);
+      if(error||!req.file)return res.sendStatus(error?.code==='LIMIT_FILE_SIZE'?413:400);
       const bytes=req.file.buffer;
       try {
         const image=sharp(bytes,{limitInputPixels:25000000});
         if((await image.metadata()).format!=='png')return res.sendStatus(415);
         const thumb=await image.resize(240,240,{fit:'inside',withoutEnlargement:true}).webp().toBuffer();
         const name=Buffer.from(req.file.originalname,'latin1').toString('utf8').replace(/[^\p{L}\p{N}_. -]/gu,'_').slice(0,150);
-        await addPng(product,name.replace(/\.png$/i,'')+'.png',bytes,thumb,res.locals.admin.jwt);
+        try{
+          await addPng(product,name.replace(/\.png$/i,'')+'.png',bytes,thumb,res.locals.admin.jwt);
+        }catch(e:any){
+          const status=e.code==='23505'?409:/^[0-9A-Z]{5}$/.test(e.code??'')?503:502;
+          console.warn('pack upload failed',status);
+          return res.sendStatus(status);
+        }
         res.json({ok:true});
       } catch(err:any){res.sendStatus(err.code==='23505'?409:422);}
     });
