@@ -251,6 +251,14 @@ export function ClientCatalog({
     return map;
   }, [categories]);
 
+  const bannerPhrases = useMemo(() => {
+    const category = categories.find(c => c.name.trim().toLowerCase() === 'frases');
+    if (!category) return [];
+    return [...(stickersByCategory.get(category.id) ?? [])]
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      .slice(0, 3);
+  }, [categories, stickersByCategory]);
+
   const newestStickers = useMemo(() => {
     return [...stickers].sort((a, b) => {
       const timeDiff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
@@ -542,7 +550,7 @@ export function ClientCatalog({
                   setSelectedCategoryId(null);
                   setSearchQuery('');
                 }}
-                className="group mx-auto lg:ml-0 max-w-full lg:max-w-[30%] text-left rounded-3xl overflow-hidden border border-[#4A0D2E]/12 hover:border-[#F9412E]/60 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E] block bg-[#2C081C]"
+                className={`group mx-auto lg:ml-0 ${homeBanner.imageUrl ? "max-w-full lg:max-w-[30%]" : "w-full max-w-[380px]"} text-left rounded-3xl overflow-hidden border border-[#4A0D2E]/12 hover:border-[#F9412E]/60 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E] block bg-[#2C081C]`}
               >
                 {homeBanner.imageUrl ? (
                   <div className="relative w-full">
@@ -553,8 +561,8 @@ export function ClientCatalog({
                     />
                   </div>
                 ) : (
-                  <div className="relative p-6 sm:p-10 bg-gradient-to-br from-[#4A0D2E] via-[#3A0924] to-[#240616] text-white flex flex-col md:flex-row md:items-center justify-between gap-6">
-                    <div className="max-w-xl">
+                  <div className="relative p-4 sm:p-5 bg-gradient-to-br from-[#4A0D2E] via-[#3A0924] to-[#240616] text-white flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                       <p className="text-xs font-semibold uppercase tracking-wider text-[#FF8A7A]">
                         Acesso liberado
                       </p>
@@ -564,18 +572,18 @@ export function ClientCatalog({
                       <p className="mt-2 text-sm sm:text-base text-white/80 leading-relaxed">
                         {homeBanner.subtitle}
                       </p>
-                      <span className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#F9412E] group-hover:bg-[#E13220] text-white text-sm font-semibold transition-colors">
+                      <span className="mt-5 inline-flex max-w-full items-center gap-2 px-3 py-2.5 rounded-xl bg-[#F9412E] group-hover:bg-[#E13220] text-white text-sm font-semibold transition-colors">
                         <span>{homeBanner.ctaLabel}</span>
                         <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
                       </span>
                     </div>
 
-                    {stickers.length > 0 && (
-                      <div className="hidden sm:grid grid-cols-3 gap-3 shrink-0 w-64">
-                        {stickers.slice(0, 3).map((stk) => (
+                    {bannerPhrases.length > 0 && (
+                      <div aria-hidden="true" className="grid grid-cols-1 gap-2 shrink-0 w-[36%]">
+                        {bannerPhrases.map((stk) => (
                           <div
                             key={stk.id}
-                            className="aspect-square rounded-2xl bg-white/10 p-2.5 flex items-center justify-center border border-white/10"
+                            className="w-full h-20 sm:h-24 min-w-0 rounded-2xl bg-white/10 p-1.5 flex items-center justify-center border border-white/10"
                           >
                             <StickerPreview sticker={stk} />
                           </div>
