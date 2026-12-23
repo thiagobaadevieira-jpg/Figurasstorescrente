@@ -997,7 +997,7 @@ export function ClientCatalog({
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                 {filteredCategories.map((category) => {
-
+                  const samples = stickersByCategory.get(category.id) ?? [];
                   return (
                     <button
                       key={category.id}
@@ -1009,7 +1009,24 @@ export function ClientCatalog({
                       className="group text-left rounded-2xl bg-white border border-[#4A0D2E]/10 hover:border-[#F9412E]/50 transition-all duration-200 overflow-hidden flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E]"
                     >
                       <div className="h-44 sm:h-48 w-full bg-[#1E121A] overflow-hidden">
-                        {category.coverUrl ? <img src={category.coverUrl} alt={'Capa de '+category.name} loading="lazy" className="w-full h-full object-contain" /> : <div className="w-full h-full flex items-center justify-center text-sm text-white/45">Sem capa</div>}
+                        {category.coverUrl ? (
+                          <img src={category.coverUrl} alt={'Capa de '+category.name} loading="lazy" className="w-full h-full object-contain" />
+                        ) : samples.length ? (
+                          <div aria-hidden="true" className="grid grid-cols-4 grid-rows-3 h-full w-full gap-x-3 gap-y-2 px-3 py-2 bg-checker-light">
+                            {Array.from({ length: 12 }, (_, index) => {
+                              const row = Math.floor(index / 4);
+                              const shift = 4 % samples.length === 0 ? row : 0;
+                              const item = samples[(index + shift) % samples.length];
+                              return (
+                                <div key={index} className="min-w-0 min-h-0">
+                                  <StickerPreview sticker={item} />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-sm text-white/60">Sem figurinhas</div>
+                        )}
                       </div>
                       <div className="p-5 flex-1">
                         <div className="flex items-center justify-between gap-2">
