@@ -1389,7 +1389,7 @@ export async function startServer() {
         webhookSecret: crypto.randomBytes(20).toString('hex'),
         unlockedEmails: [],
         kiwiId,
-        active: Boolean(accessUrl),
+        active: true,
         order: maxOrder + 1,
         createdAt: now,
         updatedAt: now,
@@ -1459,13 +1459,6 @@ export async function startServer() {
         product.linkedCategoryId = catId && db.categories.some((c) => c.id === catId) ? catId : null;
       }
       if (req.body?.active === 'true' || req.body?.active === true) {
-        if(!product.accessUrl){
-          try {
-          const cfg=await integration(product.id);
-          if(!cfg.active||!(await packFiles(product.id,'',true,'',false)).length)
-            return res.status(400).json({error:'Adicione os PNGs e ative o webhook da Kiwify antes de exibir o pack.'});
-          }catch{return res.status(503).json({error:'Falha ao validar o pack.'})}
-        }
         product.active = true;
       } else if (req.body?.active === 'false' || req.body?.active === false) {
         product.active = false;
