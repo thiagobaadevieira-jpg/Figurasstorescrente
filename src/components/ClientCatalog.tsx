@@ -84,6 +84,7 @@ export function ClientCatalog({
   const [gridDarkness, setGridDarkness] = useState(defaultGridDarkness);
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const thumbnail = useRef<HTMLImageElement | null>(null);
   const [preview, setPreview] = useState<Sticker | null>(null);
   const [copying, setCopying] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -92,7 +93,7 @@ export function ClientCatalog({
     if (!preview) return;
     const modal = dialog.current!;
     modal.showModal();
-    void getStickerPngBlob(preview).catch(() => undefined);
+    if (preview.kind !== 'upload') void getStickerPngBlob(preview).catch(() => undefined);
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
@@ -316,8 +317,10 @@ export function ClientCatalog({
             <div className="relative" onContextMenu={(e) => e.preventDefault()}>
               <button
                 type="button"
-                onClick={() => {
+                onClick={(event) => {
                   setToast(null);
+                  const image = event.currentTarget.querySelector('img');
+                  thumbnail.current = image?.complete && image.naturalWidth ? image : null;
                   setPreview(sticker);
                 }}
                 aria-haspopup="dialog"
@@ -1085,7 +1088,7 @@ export function ClientCatalog({
             <div className="rounded-2xl bg-checker-light">
               <div className="h-[min(55dvh,82vw,32rem)] p-3">
                 {preview.kind === 'upload' && preview.imageUrl ? (
-                  <img src={preview.imageUrl} alt={preview.title} draggable={false} className="w-full h-full object-contain" />
+                  <UploadPreview key={preview.id} sticker={preview} thumbnail={thumbnail.current} />
                 ) : <StickerPreview sticker={preview} />}
               </div>
             </div>
@@ -1259,6 +1262,40 @@ export function ClientCatalog({
           </button>
         </div>
       </nav>
+    </div>
+  );
+}
+
+function UploadPreview({sticker, thumbnail}: {sticker: Sticker; thumbnail: HTMLImageElement | null}) {
+  const [url, setUrl] = useState('');
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    let objectUrl = '';
+    // Share the full-resolution PNG promise with the copy button.
+    getStickerPngBlob(sticker).then(blob => {
+      if (!active) return;
+      objectUrl = URL.createObjectURL(blob);
+      setUrl(objectUrl);
+    }).catch(() => { if (active) setFailed(true); });
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [sticker]);
+
+  return (
+    <div className="relative h-full w-full" aria-busy={!ready && !failed}>
+      {!ready && (thumbnail
+        ? <canvas aria-hidden="true" className="w-full h-full object-contain"
+            width={thumbnail.naturalWidth} height={thumbnail.naturalHeight}
+            ref={node => { node?.getContext('2d')?.drawImage(thumbnail, 0, 0); }} />
+        : <StickerPreview sticker={sticker} />)}
+      {url && <img src={url} alt={sticker.title} draggable={false}
+        onLoad={() => setReady(true)} onError={() => setFailed(true)}
+        className={`absolute inset-0 h-full w-full object-contain ${ready ? 'opacity-100' : 'opacity-0'}`} />}
+      {failed && <span role="status" className="absolute bottom-1 inset-x-2 rounded-lg bg-white/95 p-2 text-center text-xs">Não foi possível ampliar. Feche e abra novamente para tentar outra vez.</span>}
     </div>
   );
 }
