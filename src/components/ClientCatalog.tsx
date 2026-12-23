@@ -561,35 +561,29 @@ export function ClientCatalog({
                     />
                   </div>
                 ) : (
-                  <div className="relative p-4 sm:p-5 bg-gradient-to-br from-[#4A0D2E] via-[#3A0924] to-[#240616] text-white flex items-center justify-between gap-3">
-                    <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                      <p className="text-xs font-semibold uppercase tracking-wider text-[#FF8A7A]">
-                        Acesso liberado
-                      </p>
-                      <h2 className="mt-2 font-display font-extrabold text-2xl sm:text-3xl tracking-tight">
-                        {homeBanner.title}
-                      </h2>
-                      <p className="mt-2 text-sm sm:text-base text-white/80 leading-relaxed">
-                        {homeBanner.subtitle}
-                      </p>
-                      <span className="mt-5 inline-flex max-w-full items-center gap-2 px-3 py-2.5 rounded-xl bg-[#F9412E] group-hover:bg-[#E13220] text-white text-sm font-semibold transition-colors">
-                        <span>{homeBanner.ctaLabel}</span>
-                        <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
-                      </span>
-                    </div>
-
+                  <div className="flex flex-col items-center text-center bg-gradient-to-br from-[#4A0D2E] via-[#35061F] to-[#210213] text-[#FFFAF6] [container-type:inline-size] [overflow-wrap:anywhere]">
+                    <p className="mt-[7.5cqw] text-[4cqw] font-medium uppercase tracking-[0.08em] text-[#FF9988]">
+                      Acesso liberado
+                    </p>
+                    <h2 className="mt-[4cqw] w-[88%] font-display font-extrabold text-[10.5cqw] leading-[1.04] tracking-tight text-balance">
+                      {homeBanner.title}
+                    </h2>
                     {bannerPhrases.length > 0 && (
-                      <div aria-hidden="true" className="grid grid-cols-1 gap-2 shrink-0 w-[36%]">
-                        {bannerPhrases.map((stk) => (
-                          <div
-                            key={stk.id}
-                            className="w-full h-20 sm:h-24 min-w-0 rounded-2xl bg-white/10 p-1.5 flex items-center justify-center border border-white/10"
-                          >
+                      <div aria-hidden="true" className="mt-[6.5cqw] flex justify-center gap-[2.7cqw] w-full">
+                        {bannerPhrases.map(stk => (
+                          <div key={stk.id} className="w-[23cqw] h-[23cqw] rounded-[4cqw] bg-white/10 border border-white/20 p-[1.5cqw]">
                             <StickerPreview sticker={stk} />
                           </div>
                         ))}
                       </div>
                     )}
+                    <p className="mt-[5cqw] w-[76%] text-[4.4cqw] leading-[1.38] text-balance">
+                      {homeBanner.subtitle}
+                    </p>
+                    <span className="mt-[7cqw] mb-[9cqw] inline-flex items-center justify-center gap-[4cqw] min-w-[67%] max-w-[90%] rounded-[3.5cqw] bg-[#F9412E] group-hover:bg-[#E13220] px-[5cqw] py-[3cqw] font-display text-[5.4cqw] leading-snug font-bold text-white transition-colors">
+                      <span>{homeBanner.ctaLabel}</span>
+                      <ArrowRight className="size-[6cqw] shrink-0 transition-transform group-hover:translate-x-0.5" />
+                    </span>
                   </div>
                 )}
               </button>
