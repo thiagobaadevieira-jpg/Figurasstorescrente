@@ -1,4 +1,4 @@
-import {PackButton,uploadPngs} from './PackFiles';
+import {PackButton,PackFiles,uploadPngs} from './PackFiles';
 import {CaktoPanel} from './CaktoPanel';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
@@ -238,7 +238,7 @@ export function AdminHomeProducts({
       await onRefresh();
       if(failure)return onNotice('error','Produto criado. '+failure);
       if(!configured)return onNotice('error','Produto criado. Confira o token e use um ID exclusivo da Kiwify no cartão do produto.');
-      onNotice('ok', 'Pack salvo como rascunho. Configure a Kiwify, confira os PNGs e ative o produto na Home.');
+      onNotice('ok', 'Produto visível na Home. Confira a Kiwify e os arquivos antes de divulgar.');
     } catch (err) {
       onNotice('error', err instanceof Error ? err.message : 'Erro ao cadastrar produto.');
     } finally {
@@ -573,7 +573,7 @@ export function AdminHomeProducts({
 
               <label className="block text-sm font-semibold">Arquivos do pack
                 <input key={creatingProduct?'upload':'idle'} type="file" multiple accept="image/png" disabled={creatingProduct}
-                  onChange={e=>setPackFiles(Array.from(e.target.files??[]))} className="block mt-2 w-full border rounded-xl p-3"/>
+                  onChange={e=>setPackFiles(Array.from(e.target.files??[]))} className="block mt-2 w-full border rounded-xl p-3 file:bg-[#F9412E] file:text-white file:px-4 file:py-2 file:rounded-xl file:mr-2 file:cursor-pointer"/>
                 <span className="text-xs font-normal">Selecione vários PNGs de até 4 MB cada ou adicione depois. {packFiles.length} selecionado(s).</span>
               </label>
             </div>
@@ -685,13 +685,16 @@ export function AdminHomeProducts({
                         className="w-full h-10 px-3 rounded-xl border border-[#4A0D2E]/18 text-sm"
                       />
 
+                      <PackFiles key={product.id} product={product.id} title={product.title} token={adminToken} />
+                      <p className="text-sm font-semibold">Trocar capa do produto</p>
                       {editAccessUrl && <input type="url" value={editAccessUrl} onChange={e=>setEditAccessUrl(e.target.value)}/>}
                       <div className="flex flex-wrap items-center gap-3">
                         <input
                           type="file"
+                          aria-label="Trocar capa do produto"
                           accept="image/png,image/jpeg,image/webp"
                           onChange={(e) => setEditCoverFile(e.target.files?.[0] || null)}
-                          className="text-xs text-[#6E5A65]"
+                          className="text-xs text-[#6E5A65] file:rounded-xl file:border file:px-3 file:py-2 file:mr-2 file:cursor-pointer"
                         />
                         <div className="ml-auto flex items-center gap-2">
                           <button
