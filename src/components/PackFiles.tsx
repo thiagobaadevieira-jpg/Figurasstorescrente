@@ -63,7 +63,7 @@ export function PackFiles({product,title,token,email}:Props){
       const r=await fetch(path,{headers,cache:'no-store'});
       if(!r.ok)throw Error();
       const list=await r.json();
-      setRows(list);setNotice(message||(list.length?'':'Nenhum PNG disponível.'));
+      setRows(list);setNotice(message||(list.length?'':token?'Nenhum PNG cadastrado.':'Ainda não há arquivos disponíveis neste pack.'));
     }catch{setNotice('Não foi possível consultar os arquivos.')}
   }
   useEffect(()=>{void load()},[product,token,email]);
@@ -77,7 +77,7 @@ export function PackFiles({product,title,token,email}:Props){
       const r=await fetch('/api/admin/pack/'+product+'/'+id,{method:'DELETE',headers});
       if(!r.ok)throw Error();
       await load();
-    }catch{setNotice('Não foi possível remover. Um pack ativo precisa manter ao menos um arquivo.')}
+    }catch{setNotice('Não foi possível remover.')}
   }
   return <div className="space-y-3 text-sm">
     {token&&<label className="block">Adicionar PNGs · até 4 MB por imagem
