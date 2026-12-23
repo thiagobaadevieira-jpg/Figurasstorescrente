@@ -1012,10 +1012,10 @@ export function ClientCatalog({
                         {category.coverUrl ? (
                           <img src={category.coverUrl} alt={'Capa de '+category.name} loading="lazy" className="w-full h-full object-contain" />
                         ) : samples.length ? (
-                          <div aria-hidden="true" className="grid grid-cols-4 grid-rows-3 h-full w-full gap-x-3 gap-y-2 px-3 py-2 bg-checker-light">
-                            {Array.from({ length: 12 }, (_, index) => {
-                              const row = Math.floor(index / 4);
-                              const shift = 4 % samples.length === 0 ? row : 0;
+                          <div aria-hidden="true" className="grid grid-cols-3 grid-rows-2 h-full w-full gap-x-3 gap-y-2 px-3 py-2 bg-checker-light">
+                            {Array.from({ length: 6 }, (_, index) => {
+                              const row = Math.floor(index / 3);
+                              const shift = 3 % samples.length === 0 ? row : 0;
                               const item = samples[(index + shift) % samples.length];
                               return (
                                 <div key={index} className="min-w-0 min-h-0">
