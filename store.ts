@@ -108,8 +108,6 @@ export async function persist(before:DatabaseSchema,after:DatabaseSchema,order?:
         }else await tx`insert into ${table}(id,data) values (${id},${tx.json(data)}) on conflict(id) do update set data=excluded.data`
         if(name==='stickers') await tx`insert into colae.sticker_stats values(${id},${copyCount}) on conflict(id) do nothing`
         if(name==='products'){
-          if(data.active && !accessUrl && !((await tx`select id from colae.pack_png where product_id=${id} limit 1`).length))
-            throw Error('Pack vazio');
           await tx`insert into colae.product_deliveries values(${id},${accessUrl}) on conflict(id) do update set url=excluded.url`
           if(webhookSecret)await tx`insert into colae.webhook_secrets values(${id},${webhookSecret}) on conflict(id) do update set secret=excluded.secret`
           await tx`delete from colae.product_access where product_id=${id} and client_id not in
@@ -299,8 +297,6 @@ export async function addPng(product:string,name:string,content:Buffer,thumb:Buf
 export async function removePng(product:string,id:string) {
   return sql.begin(async tx=>{
     await tx`select revision from colae.app_settings where id='main' for update`;
-    const [p]=await tx`select data from colae.products where id=${product}`;
-    if(p?.data.active && (await tx`select id from colae.pack_png where product_id=${product} limit 2`).length<2)return false;
     await tx`delete from colae.pack_png where product_id=${product} and id=${id}::uuid`;
     return true;
   });
