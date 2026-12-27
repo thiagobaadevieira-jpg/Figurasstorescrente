@@ -940,7 +940,7 @@ export function ClientCatalog({
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
                 {filteredCategories.map((category,index) => {
                   const samples = stickersByCategory.get(category.id) ?? [];
                   return (
@@ -953,7 +953,7 @@ export function ClientCatalog({
                       }}
                       className="group text-left rounded-2xl bg-white border border-[#4A0D2E]/10 hover:border-[#F9412E]/50 transition-all duration-200 overflow-hidden flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E]"
                     >
-                      <div className="h-44 sm:h-48 w-full bg-[#1E121A] overflow-hidden">
+                      <div className="aspect-[8/5] sm:aspect-auto sm:h-48 w-full bg-[#1E121A] overflow-hidden">
                         {category.coverUrl ? (
                           <CategoryImage key={category.coverUrl} src={category.coverUrl} alt={'Capa de '+category.name} early={index<3} />
                         ) : samples.length ? (
@@ -962,14 +962,14 @@ export function ClientCatalog({
                           <div className="w-full h-full flex items-center justify-center text-sm text-white/60">Sem figurinhas</div>
                         )}
                       </div>
-                      <div className="p-5 flex-1">
+                      <div className="p-3 sm:p-5 w-full min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
-                          <h2 className="font-display font-bold text-lg text-[#4A0D2E] group-hover:text-[#F9412E] transition-colors truncate">
+                          <h2 className="font-display font-bold text-sm sm:text-lg text-[#4A0D2E] group-hover:text-[#F9412E] transition-colors break-words min-w-0 sm:truncate">
                             {category.name}
                           </h2>
                           <ChevronRight className="w-4 h-4 text-[#9E8B95] group-hover:text-[#F9412E] group-hover:translate-x-0.5 transition-all shrink-0" />
                         </div>
-                        <p className="mt-1 text-sm text-[#6E5A65] line-clamp-2">
+                        <p className="mt-1 text-xs sm:text-sm text-[#6E5A65] line-clamp-3 sm:line-clamp-2">
                           {category.description}
                         </p>
                       </div>
