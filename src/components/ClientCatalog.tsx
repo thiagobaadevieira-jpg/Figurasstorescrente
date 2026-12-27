@@ -1229,7 +1229,7 @@ function CardControls({unlocked, label}: {unlocked: boolean; label: string}) {
         {unlocked ? <Unlock className="size-[5cqw] text-emerald-300" /> : <Lock className="size-[5cqw] text-[#FF8871]" />}
         {unlocked ? 'Acesso liberado' : 'Acesso bloqueado'}
       </span>
-      <span className={`inline-flex w-[78%] h-[13.5cqw] items-center justify-center gap-[3cqw] rounded-[3.5cqw] px-[3cqw] text-[5.4cqw] leading-snug font-display font-bold transition-colors  ${unlocked ? 'bg-emerald-300 text-white group-hover:bg-emerald-400 group-focus-visible:bg-emerald-400' : 'bg-[#F9412E] group-hover:bg-[#E13220] group-focus-visible:bg-[#E13220]'}`}>
+      <span className={`inline-flex w-[78%] h-[13.5cqw] items-center justify-center gap-[3cqw] rounded-[3.5cqw] px-[3cqw] text-[5.4cqw] leading-snug font-display font-bold transition-colors  ${unlocked ? 'bg-emerald-700 text-white group-hover:bg-emerald-800 group-focus-visible:bg-emerald-800' : 'bg-[#F9412E] group-hover:bg-[#E13220] group-focus-visible:bg-[#E13220]'}`}>
         <span className="truncate">{label}</span>
         <ArrowRight className="size-[6cqw] shrink-0 transition-transform group-hover:translate-x-0.5 group-focus-visible:translate-x-0.5" />
       </span>
