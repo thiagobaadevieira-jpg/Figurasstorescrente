@@ -491,7 +491,7 @@ export function AdminHomeProducts({
               />
               <label
                 htmlFor="new-product-cover"
-                className="block aspect-[16/10] rounded-2xl border-2 border-dashed border-[#4A0D2E]/20 hover:border-[#F9412E] bg-[#FCFBF9] overflow-hidden cursor-pointer transition-colors"
+                className="block w-full max-w-[300px] aspect-[5/6] rounded-2xl border-2 border-dashed border-[#4A0D2E]/20 hover:border-[#F9412E] bg-[#FCFBF9] overflow-hidden cursor-pointer transition-colors"
               >
                 {coverPreview ? (
                   <img src={coverPreview} alt="Prévia da capa" className="w-full h-full object-cover" />
@@ -501,7 +501,7 @@ export function AdminHomeProducts({
                     <span className="mt-2 text-xs font-semibold text-[#4A0D2E]">
                       Escolher imagem de capa
                     </span>
-                    <span className="mt-0.5 text-[11px] text-[#7A6671]">PNG, JPG ou WebP (16:10)</span>
+                    <span className="mt-0.5 text-[11px] text-[#7A6671]">PNG, JPG ou WebP · 1000 × 1200 px</span>
                   </div>
                 )}
               </label>
@@ -686,7 +686,7 @@ export function AdminHomeProducts({
                       />
 
                       <PackFiles key={product.id} product={product.id} title={product.title} token={adminToken} />
-                      <p className="text-sm font-semibold">Trocar capa do produto</p>
+                      <p className="text-sm font-semibold">Trocar capa do produto · 1000 × 1200 px</p>
                       {editAccessUrl && <input type="url" value={editAccessUrl} onChange={e=>setEditAccessUrl(e.target.value)}/>}
                       <div className="flex flex-wrap items-center gap-3">
                         <input
@@ -719,7 +719,7 @@ export function AdminHomeProducts({
                     <>
                       {/* Product Summary Header */}
                       <div className="flex flex-col sm:flex-row gap-4">
-                        <div className="w-full sm:w-44 aspect-[16/10] rounded-xl overflow-hidden bg-[#1E121A] shrink-0 border border-[#4A0D2E]/10">
+                        <div className="w-full sm:w-44 aspect-[5/6] rounded-xl overflow-hidden bg-[#1E121A] shrink-0 border border-[#4A0D2E]/10">
                           {product.coverUrl ? (
                             <img
                               src={product.coverUrl}
