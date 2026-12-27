@@ -1,6 +1,6 @@
 import {PackButton} from './PackFiles';
 import { defaultGridDarkness, gridTone } from '../utils/gridTone';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -222,6 +222,12 @@ export function ClientCatalog({
     }
     return map;
   }, [stickers]);
+
+  useLayoutEffect(() => {
+    if (activeTab === 'categories' && selectedCategoryId) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }, [activeTab, selectedCategoryId]);
 
   const selectedCategory = useMemo(
     () => categories.find((c) => c.id === selectedCategoryId) || null,
