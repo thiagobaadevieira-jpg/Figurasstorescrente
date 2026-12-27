@@ -541,20 +541,7 @@ export function AdminHomeProducts({
                 </div>
               </div>
 
-              <div>
-                <label htmlFor="prod-desc" className="block text-xs font-semibold text-[#4A0D2E] mb-1">
-                  Descrição curta
-                </label>
-                <input
-                  id="prod-desc"
-                  type="text"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Resumo do que a cliente recebe ao comprar"
-                  maxLength={180}
-                  className="w-full h-10 px-3 rounded-xl border border-[#4A0D2E]/18 text-sm focus:outline-none focus:border-[#F9412E]"
-                />
-              </div>
+              <ShortDescription value={description} onChange={setDescription} />
 
               <div>
                 <label htmlFor="prod-sales-url" className="block text-xs font-semibold text-[#4A0D2E] mb-1">
@@ -669,13 +656,7 @@ export function AdminHomeProducts({
                         />
                       </div>
 
-                      <input
-                        type="text"
-                        value={editDesc}
-                        onChange={(e) => setEditDesc(e.target.value)}
-                        placeholder="Descrição curta"
-                        className="w-full h-10 px-3 rounded-xl border border-[#4A0D2E]/18 text-sm"
-                      />
+                      <ShortDescription value={editDesc} onChange={setEditDesc} />
 
                       <input
                         type="url"
@@ -864,4 +845,30 @@ export function AdminHomeProducts({
 
     </div>
   );
+}
+
+function ShortDescription({value,onChange}:{value:string;onChange:(v:string)=>void}){
+  const measure=useRef<HTMLSpanElement>(null);
+  const [limit,setLimit]=useState(false);
+  return <div className="space-y-2">
+    <label className="block text-xs font-semibold text-[#4A0D2E]">
+      Descrição curta · até 2 linhas no cartão
+      <textarea rows={2} value={value} maxLength={180}
+        placeholder="Resumo do que a cliente recebe ao comprar"
+        className="block w-full mt-1 p-3 rounded-xl border border-[#4A0D2E]/18 text-sm font-normal resize-none focus:outline-none focus:border-[#F9412E]"
+        onChange={e=>{
+          const next=e.currentTarget.value;
+          const box=measure.current!;
+          box.textContent=next+'\u200b';
+          const exceeds=next.split('\n').length>2||box.scrollHeight>40;
+          setLimit(exceeds);
+          if(!exceeds||next.length<value.length)onChange(next);
+        }}/>
+    </label>
+    <span ref={measure} aria-hidden="true" className="fixed invisible pointer-events-none top-0 left-0 block whitespace-pre-wrap [overflow-wrap:anywhere]" style={{width:'18em',fontSize:14,lineHeight:'20px'}} />
+    <div className="rounded-xl bg-[#35061F] text-white p-3 text-center text-sm">
+      <span className="mx-auto block max-w-[18em] whitespace-pre-wrap [overflow-wrap:anywhere] line-clamp-2">{value||'Prévia da descrição'}</span>
+    </div>
+    {limit&&<p role="status" className="text-xs text-[#9c261c]">O texto precisa caber em duas linhas. Encurte a descrição.</p>}
+  </div>
 }
