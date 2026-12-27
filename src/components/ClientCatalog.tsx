@@ -556,7 +556,7 @@ export function ClientCatalog({
                   </div>
                 </div>
               )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 auto-rows-fr items-stretch gap-5 sm:gap-6">
+              <div className="grid grid-cols-2 lg:grid-cols-3 auto-rows-fr items-stretch gap-2.5 sm:gap-6">
               <button
                 type="button"
                 onClick={() => {
@@ -564,7 +564,7 @@ export function ClientCatalog({
                   setSelectedCategoryId(null);
                   setSearchQuery('');
                 }}
-                className={`group w-full min-w-0 self-stretch aspect-[5/6] text-left rounded-3xl overflow-hidden border border-[#4A0D2E]/12 hover:border-[#F9412E]/60 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E] block bg-[#2C081C]`}
+                className={`group w-full min-w-0 self-stretch aspect-[5/6] text-left rounded-xl sm:rounded-3xl overflow-hidden border border-[#4A0D2E]/12 hover:border-[#F9412E]/60 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E] block bg-[#2C081C]`}
               >
                 <div className="relative w-full h-full text-center bg-gradient-to-br from-[#4A0D2E] via-[#35061F] to-[#210213] text-white [container-type:inline-size]">
                   {homeBanner.imageUrl ? (
@@ -583,7 +583,7 @@ export function ClientCatalog({
                         ))}
                       </div>
                     )}
-                    <p className="mt-[4cqw] w-[84%] text-[4.4cqw] leading-[1.38] text-balance">
+                    <p className="mt-[4cqw] w-[94%] text-[5.1cqw] leading-tight sm:w-[84%] sm:text-[4.4cqw] sm:leading-[1.38] text-balance">
                       {homeBanner.subtitle}
                     </p>
                     </div>
@@ -611,7 +611,7 @@ export function ClientCatalog({
                     );
 
                     const cardClasses =
-                      'group w-full min-w-0 self-stretch text-center rounded-3xl bg-[#2C081C] border border-[#4A0D2E]/10 hover:border-[#F9412E]/55 transition-colors duration-200 overflow-hidden flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E]';
+                      'group w-full min-w-0 self-stretch text-center rounded-xl sm:rounded-3xl bg-[#2C081C] border border-[#4A0D2E]/10 hover:border-[#F9412E]/55 transition-colors duration-200 overflow-hidden flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E]';
 
                     if (isUnlocked && product.accessType === 'category' && product.linkedCategoryId) {
                       return (
@@ -1223,11 +1223,11 @@ function UploadPreview({sticker, thumbnail}: {sticker: Sticker; thumbnail: HTMLI
 function CardControls({unlocked, label}: {unlocked: boolean; label: string}) {
   return (
     <span className="absolute inset-0 flex flex-col items-center justify-between pt-[4cqw] pb-[5.5cqw] text-white">
-      <span className={`inline-flex h-[9cqw] w-[60%] items-center justify-center gap-[1.6cqw] rounded-full border-2 text-[3.8cqw] leading-tight font-bold uppercase backdrop-blur-md ${unlocked ? 'bg-emerald-950/80 border-emerald-400' : 'bg-[#48182D]/85 border-[#F97560]'}`}>
+      <span className={`inline-flex h-[11cqw] w-[82%] sm:h-[9cqw] sm:w-[60%] items-center justify-center gap-[1.6cqw] rounded-full border sm:border-2 text-[5cqw] sm:text-[3.8cqw] leading-tight font-bold uppercase backdrop-blur-md ${unlocked ? 'bg-emerald-950/80 border-emerald-400' : 'bg-[#48182D]/85 border-[#F97560]'}`}>
         {unlocked ? <Unlock className="size-[5cqw] text-emerald-300" /> : <Lock className="size-[5cqw] text-[#FF8871]" />}
         {unlocked ? 'Acesso liberado' : 'Acesso bloqueado'}
       </span>
-      <span className={`inline-flex w-[78%] h-[13.5cqw] items-center justify-center gap-[3cqw] rounded-[3.5cqw] px-[3cqw] text-[5.4cqw] leading-snug font-display font-bold transition-colors  ${unlocked ? 'bg-emerald-700 text-white group-hover:bg-emerald-800 group-focus-visible:bg-emerald-800' : 'bg-[#F9412E] group-hover:bg-[#E13220] group-focus-visible:bg-[#E13220]'}`}>
+      <span className={`inline-flex w-[91%] h-[16cqw] sm:w-[78%] sm:h-[13.5cqw] items-center justify-center gap-[3cqw] rounded-[3.5cqw] px-[3cqw] text-[6.3cqw] sm:text-[5.4cqw] leading-snug font-display font-bold transition-colors  ${unlocked ? 'bg-emerald-700 text-white group-hover:bg-emerald-800 group-focus-visible:bg-emerald-800' : 'bg-[#F9412E] group-hover:bg-[#E13220] group-focus-visible:bg-[#E13220]'}`}>
         <span className="truncate">{label}</span>
         <ArrowRight className="size-[6cqw] shrink-0 transition-transform group-hover:translate-x-0.5 group-focus-visible:translate-x-0.5" />
       </span>
