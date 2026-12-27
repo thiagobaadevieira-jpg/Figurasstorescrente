@@ -240,7 +240,7 @@ export async function recordSale(sale: NonNullable<ReturnType<typeof parseSale>[
         const account=client?.data??{...result.client,authorized:false,caktoManaged:false};
         if(!client)await tx`insert into colae.clients(id,data) values(${account.id},${tx.json(account)})`;
         await tx`insert into colae.product_access(product_id,client_id) values(${sale.productId},${account.id}) on conflict do nothing`;
-      }else if(client && history.some(h=>h.orderId===sale.orderId)){
+      }else if(client && !client.data.manualGrants?.[sale.productId] && history.some(h=>h.orderId===sale.orderId)){
         const revoked=new Set([sale.orderId,...history.filter(h=>h.action==='revoke').map(h=>h.orderId)]);
         if(!history.some(h=>h.email===sale.email&&h.action==='grant'&&h.orderId&&!revoked.has(h.orderId)))
           await tx`delete from colae.product_access where product_id=${sale.productId} and client_id=${client.data.id}`;
@@ -493,4 +493,53 @@ export async function promoUpload(jwt:string,file:string){
   const {url}=await sign.json()
   if(!url.startsWith('/object/upload/sign/'+bucket+'/'+file+'?'))throw Error('signature')
   return {file,url:storage+url,apikey:publicKey}
+}
+
+type AccessChange = {id:string;enabled:boolean}
+export async function clientAccess(id:string,edit?:{version:string;changes:AccessChange[]}){
+  return sql.begin(async tx=>{
+    if(edit) await tx`select revision from colae.app_settings where id='main' for update`
+    const [client]=await tx`select data from colae.clients where id=${id} for update`
+    if(!client)return {status:404}
+    const products=await tx`select p.id,p.data->>'title' title,p.data->>'active'='true' visible,
+      a.client_id is not null enabled from colae.products p
+      left join colae.product_access a on a.product_id=p.id and a.client_id=${id}
+      order by (p.data->>'order')::int,p.id`
+    const events=await tx`select data from colae.webhook_events where data->>'email'=${client.data.email} order by received_at desc`
+    const manual:Record<string,string>={...client.data.manualGrants}
+    const rows=[{id:'main',title:'Figurinhas',visible:true,enabled:!!client.data.authorized},...products].map(p=>{
+      const history=events.map(e=>e.data).filter(e=>p.id==='main'?[mainId,'figurinhas-kiwify'].includes(e.productId):e.productId===p.id)
+      const revoked=new Set(history.filter(e=>e.action==='revoke').map(e=>e.orderId))
+      const order=history.find(e=>e.action==='grant'&&e.orderId&&!revoked.has(e.orderId))
+      const stamp=manual[p.id]
+      const origin=!p.enabled?'':stamp?'Manual':order?(order.orderId.startsWith('kiwify:')?'Kiwify':'Compra'):'Sem registro'
+      return {id:p.id,title:p.title,enabled:p.enabled,visible:p.visible,origin,date:p.enabled?(stamp||order?.createdAt||null):null}
+    })
+    const version=digest(JSON.stringify([id,rows]))
+    if(!edit)return {status:200,rows,version}
+    if(version!==edit.version)return {status:409}
+    const changes=edit.changes
+    if(!Array.isArray(changes)||!changes.length||changes.length>rows.length||
+       changes.some(c=>typeof c?.enabled!=='boolean'||!rows.some(p=>p.id===c.id))||
+       new Set(changes.map(c=>c.id)).size!==changes.length)return {status:400}
+    const now=new Date().toISOString()
+    for(const change of changes){
+      const key=change.id
+      if(change.enabled)manual[key]=now
+      else delete manual[key]
+      if(key==='main'){
+        client.data.authorized=change.enabled
+        client.data.caktoManaged=false
+        if(!change.enabled)await tx`delete from colae.client_sessions where client_id=${id}`
+      }else if(change.enabled){
+        await tx`insert into colae.product_access(product_id,client_id) values(${key},${id}) on conflict do nothing`
+      }else{
+        await tx`delete from colae.product_access where product_id=${key} and client_id=${id}`
+      }
+    }
+    client.data.manualGrants=manual
+    await tx`update colae.clients set data=${tx.json(client.data)} where id=${id}`
+    await tx`update colae.app_settings set revision=revision+1 where id='main'`
+    return {status:200}
+  })
 }

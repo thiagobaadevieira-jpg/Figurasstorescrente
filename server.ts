@@ -2,7 +2,7 @@ import {optimizeCover} from './cover.js';
 import {loginAllowed,signInClient,endClientSession,sessionEmail,publicSummary,customerCatalog,copyOne,mediaBytes,homeCover,smallPreview} from './store.js';
 import {registerKiwi,simulateKiwi} from './kiwify.js';
 import {parseSale,decide} from './cakto.js';
-import {promoUpload,addPng,packFiles,removePng,ownedProducts,logReceipt,receipts,integration,saveIntegration,recordSale} from './store.js';
+import {clientAccess,promoUpload,addPng,packFiles,removePng,ownedProducts,logReceipt,receipts,integration,saveIntegration,recordSale} from './store.js';
 import {setupFactor,confirmFactor,reserveStickerIds,previewOnly,verifyAdmin,signOut,syncMedia,authenticate, persist, readStore, orderState} from './store.js';
 import sharp from 'sharp';
 import crypto from 'crypto';
@@ -50,6 +50,7 @@ interface StickerRecord {
 }
 
 interface ClientRecord {
+  manualGrants?:Record<string,string>;
   id: string;
   email: string;
   authorized: boolean;
@@ -421,6 +422,11 @@ function applyProductAccessChange(
     product.unlockedEmails = product.unlockedEmails.filter((e) => e !== normalized);
   }
 
+  const account=db.clients.find(c=>c.email===normalized);
+  if(account){
+    if(sourceEvent==='manual_admin' && action==='grant')(account.manualGrants??={})[product.id]=now;
+    if(action==='revoke' && account.manualGrants)delete account.manualGrants[product.id];
+  }
   product.updatedAt = now;
   db.webhookLogs.unshift({
     id: `whl-${crypto.randomUUID().slice(0, 8)}`,
@@ -599,6 +605,22 @@ export async function startServer() {
       }catch{res.sendStatus(503)}
     });
   }
+  app.route('/api/admin/clients/:id/access')
+    .get(requireAdmin,async(req,res)=>{
+      res.set('Cache-Control','private, no-store')
+      if(!live())return res.sendStatus(403)
+      try{
+        const data=await clientAccess(String(req.params.id))
+        res.status(data.status).json(data)
+      }catch{res.sendStatus(503)}
+    })
+    .put(requireAdmin,async(req,res)=>{
+      if(!live())return res.sendStatus(403)
+      try{
+        const data=await clientAccess(String(req.params.id),{version:req.body?.version,changes:req.body?.changes})
+        res.status(data.status).json({ok:data.status===200})
+      }catch{res.sendStatus(503)}
+    })
   app.get('/api/admin/kiwify/receipts',requireAdmin,async(_req,res)=>{
 
     if(!live())return res.sendStatus(403);
@@ -1265,6 +1287,7 @@ export async function startServer() {
       }
       const existing = db.clients.find((c) => c.email.toLowerCase() === email);
       if (existing) {
+        if(!existing.authorized)(existing.manualGrants??={}).main=now;
         Object.assign(existing, {authorized:true,caktoManaged:false});
       } else {
         const record: ClientRecord = {
@@ -1276,6 +1299,7 @@ export async function startServer() {
           createdAt: now,
         };
         db.clients.unshift(record);
+        record.manualGrants={main:now};
         added.push(record);
       }
     }
@@ -1296,6 +1320,8 @@ export async function startServer() {
       return;
     }
     if (typeof req.body?.authorized === 'boolean') {
+      if(req.body.authorized)(client.manualGrants??={}).main=new Date().toISOString();
+      else if(client.manualGrants)delete client.manualGrants.main;
       Object.assign(client, {authorized:req.body.authorized,caktoManaged:false});
     }
     saveDb(db);

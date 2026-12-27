@@ -1,3 +1,4 @@
+import {ClientAccess} from './ClientAccess';
 import {CaktoPanel} from './CaktoPanel';
 import {AdminMfa} from './AdminMfa';
 import {uploadBatches} from '../utils/uploadBatches';
@@ -146,6 +147,7 @@ export function AdminPanel({
   const [editCatDesc, setEditCatDesc] = useState('');
   const [confirmDeleteCatId, setConfirmDeleteCatId] = useState<string | null>(null);
 
+  const [accessClient,setAccessClient]=useState<{id:string;email:string}|null>(null)
   // Clients state
   const [newClientEmails, setNewClientEmails] = useState('');
   const [clientSearch, setClientSearch] = useState('');
@@ -1358,6 +1360,12 @@ export function AdminPanel({
           ) : section === 'clients' ? (
             /* SECTION 4: CLIENT EMAIL ACCESS MANAGEMENT */
             <div className="space-y-6">
+              {accessClient && adminToken && <ClientAccess client={accessClient} token={adminToken}
+                close={()=>setAccessClient(null)} saved={()=>{
+                  setAccessClient(null)
+                  showNotice('ok','Acessos atualizados.')
+                  void loadOverview(adminToken)
+                }}/>}
               {/* Access Mode Toggle */}
               <div className="rounded-2xl bg-white border border-[#4A0D2E]/10 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
@@ -1462,7 +1470,11 @@ export function AdminPanel({
                       ) : (
                         filteredClients.map((client) => (
                           <tr key={client.id} className="hover:bg-[#FCFBF9]">
-                            <td className="py-3 px-4 font-medium text-[#2C081C]">{client.email}</td>
+                            <td className="py-3 px-4 font-medium text-[#2C081C]">
+                              <div className="max-w-[55vw] break-all">{client.email}</div>
+                              <button type="button" aria-haspopup="dialog" onClick={()=>setAccessClient(client)}
+                                className="mt-2 rounded-lg border border-[#4A0D2E]/20 px-3 py-2 text-xs font-semibold text-[#4A0D2E] hover:bg-[#FFF4EF]">Gerenciar acessos</button>
+                            </td>
                             <td className="py-3 px-4">
                               <span
                                 className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
