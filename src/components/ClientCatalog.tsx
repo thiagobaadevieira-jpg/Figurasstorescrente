@@ -544,8 +544,20 @@ export function ClientCatalog({
               </h1>
             </div>
 
-            {/* Fixed #1 Product Banner: Figurinhas (image uploaded in Admin or crisp editorial fallback) */}
-            <section>
+            <section className="space-y-4">
+              {products.length > 0 && (
+                <div className="flex items-end justify-between gap-4">
+                  <div>
+                    <h2 className="font-display font-bold text-xl sm:text-2xl text-[#4A0D2E]">
+                      <button onClick={()=>setOwnedOnly(false)} aria-pressed={!ownedOnly} className="mr-4 aria-pressed:underline">Loja</button><button onClick={()=>setOwnedOnly(true)} aria-pressed={ownedOnly} className="aria-pressed:underline">Meus produtos</button>
+                    </h2>
+                    <p className="text-xs sm:text-sm text-[#6E5A65] mt-0.5">
+                      Toque em um produto para acessar ou garantir o seu.
+                    </p>
+                  </div>
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 auto-rows-fr items-stretch gap-5 sm:gap-6">
               <button
                 type="button"
                 onClick={() => {
@@ -553,7 +565,7 @@ export function ClientCatalog({
                   setSelectedCategoryId(null);
                   setSearchQuery('');
                 }}
-                className={`group mx-auto lg:ml-0 ${homeBanner.imageUrl ? "max-w-full lg:max-w-[30%]" : "w-full max-w-[380px]"} text-left rounded-3xl overflow-hidden border border-[#4A0D2E]/12 hover:border-[#F9412E]/60 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E] block bg-[#2C081C]`}
+                className={`group w-full min-w-0 self-stretch text-left rounded-3xl overflow-hidden border border-[#4A0D2E]/12 hover:border-[#F9412E]/60 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E] block bg-[#2C081C]`}
               >
                 {homeBanner.imageUrl ? (
                   <div className="relative w-full">
@@ -564,7 +576,7 @@ export function ClientCatalog({
                     />
                   </div>
                 ) : (
-                  <div className="flex flex-col items-center text-center bg-gradient-to-br from-[#4A0D2E] via-[#35061F] to-[#210213] text-[#FFFAF6] [container-type:inline-size] [overflow-wrap:anywhere]">
+                  <div className="flex h-full flex-col items-center justify-center text-center bg-gradient-to-br from-[#4A0D2E] via-[#35061F] to-[#210213] text-[#FFFAF6] [container-type:inline-size] [overflow-wrap:anywhere]">
                     <p className="mt-[7.5cqw] text-[4cqw] font-medium uppercase tracking-[0.08em] text-[#FF9988]">
                       Acesso liberado
                     </p>
@@ -590,24 +602,6 @@ export function ClientCatalog({
                   </div>
                 )}
               </button>
-            </section>
-
-            {/* Registered Products Grid */}
-            {products.length > 0 && (
-              <section className="space-y-4">
-                <div className="flex items-end justify-between gap-4">
-                  <div>
-                    <h2 className="font-display font-bold text-xl sm:text-2xl text-[#4A0D2E]">
-                      <button onClick={()=>setOwnedOnly(false)} aria-pressed={!ownedOnly} className="mr-4 aria-pressed:underline">Loja</button><button onClick={()=>setOwnedOnly(true)} aria-pressed={ownedOnly} className="aria-pressed:underline">Meus produtos</button>
-                    </h2>
-                    <p className="text-xs sm:text-sm text-[#6E5A65] mt-0.5">
-                      Toque em um produto para acessar ou garantir o seu.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
-                  {ownedOnly && !products.some(p=>p.unlocked) && <p>Suas compras aparecerão aqui.</p>}
                   {products.filter(p=>!ownedOnly||p.unlocked).map((product) => {
                     const isUnlocked = product.unlocked;
                     const safeSalesHref = getSafeHref(product.salesUrl);
@@ -615,7 +609,7 @@ export function ClientCatalog({
 
                     const cardInner = (
                       <>
-                        <div className="relative aspect-[16/10] w-full bg-[#1E121A] overflow-hidden">
+                        <div className="relative shrink-0 aspect-[16/10] w-full bg-[#1E121A] overflow-hidden">
                           {product.coverUrl ? (
                             <img
                               src={product.coverUrl}
@@ -690,7 +684,7 @@ export function ClientCatalog({
                     );
 
                     const cardClasses =
-                      'group text-left rounded-2xl bg-white border border-[#4A0D2E]/10 hover:border-[#F9412E]/55 transition-all duration-200 overflow-hidden flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E]';
+                      'group w-full min-w-0 self-stretch text-left rounded-3xl bg-white border border-[#4A0D2E]/10 hover:border-[#F9412E]/55 transition-all duration-200 overflow-hidden flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E]';
 
                     if (isUnlocked && product.accessType === 'category' && product.linkedCategoryId) {
                       return (
@@ -734,9 +728,8 @@ export function ClientCatalog({
                       </div>
                     );
                   })}
-                </div>
-              </section>
-            )}
+              </div>
+            </section>
           </div>
         ) : activeTab === 'guide' ? (
           /* Guide View: Como colar nos Stories */
