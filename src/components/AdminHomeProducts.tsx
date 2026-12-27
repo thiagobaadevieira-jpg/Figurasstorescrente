@@ -1,6 +1,6 @@
-import {PackButton,PackFiles,uploadPngs} from './PackFiles';
+import {PackFiles,uploadPngs} from './PackFiles';
 import {CaktoPanel} from './CaktoPanel';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useLayoutEffect, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Check,
   Copy,
@@ -44,15 +44,63 @@ function formatDateTime(iso: string): string {
   }
 }
 
-export function AdminHomeProducts({
+type Panel = 'banner' | 'new' | 'kiwi' | StoreProduct
+
+export function AdminHomeProducts(props:AdminHomeProductsProps){
+  const [panel,setPanel]=useState<Panel|null>(null)
+  const {homeBanner,products}=props
+  const cards=[{id:'banner',title:homeBanner.title||'Figurinhas para Stories',coverUrl:homeBanner.imageUrl,active:true},...products]
+  return <section className="space-y-5">
+    <header className="flex items-center justify-between flex-wrap gap-3">
+      <h2 className="font-display text-xl font-bold text-[#4A0D2E]">Home e produtos</h2>
+      <button type="button" aria-haspopup="dialog" onClick={()=>setPanel('kiwi')} className="inline-flex items-center gap-2 rounded-xl border border-[#4A0D2E]/20 bg-white px-4 py-2.5 text-sm font-semibold text-[#4A0D2E] hover:bg-[#FFF4EF]"><Webhook size={16}/>Kiwify e logs</button>
+    </header>
+    <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5">
+      {cards.map((card,index)=><button key={card.id} type="button" aria-haspopup="dialog" aria-label={'Configurar '+card.title}
+        onClick={()=>setPanel(index===0?'banner':products[index-1])}
+        className="group relative isolate min-w-0 aspect-[5/6] overflow-hidden rounded-2xl bg-gradient-to-br from-[#510D31] to-[#240415] text-white shadow-sm focus-visible:ring-2 focus-visible:ring-[#F9412E]">
+        {card.coverUrl && <img src={card.coverUrl} alt="" loading={index<4?'eager':'lazy'} className="absolute inset-0 w-full h-full object-cover transition-transform group-hover:scale-105"/>}
+        <span className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent"/>
+        <span className="absolute top-2.5 left-1/2 -translate-x-1/2 rounded-full bg-black/65 px-2.5 py-1 text-[10px] sm:text-xs font-semibold whitespace-nowrap">
+          {index===0?'Principal':card.active?'Visível na Home':'Oculto'}
+        </span>
+        <span className="absolute inset-x-2 bottom-3 sm:inset-x-4 sm:bottom-4 grid gap-2">
+          <span className="line-clamp-2 break-words font-display text-sm sm:text-lg font-bold leading-tight">{card.title}</span>
+          <span className="flex items-center justify-center gap-1.5 rounded-xl bg-white/95 py-2 text-xs sm:text-sm font-semibold text-[#4A0D2E] group-hover:bg-[#F9412E] group-hover:text-white"><Pencil size={14}/>Configurar</span>
+        </span>
+      </button>)}
+      <button type="button" aria-haspopup="dialog" onClick={()=>setPanel('new')} className="aspect-[5/6] rounded-2xl border-2 border-dashed border-[#F9412E]/50 bg-[#FFF4EF] flex flex-col gap-3 items-center justify-center text-[#4A0D2E] hover:border-[#F9412E] text-sm sm:text-base font-semibold p-2">
+        <span className="rounded-full p-3 bg-[#F9412E] text-white"><Plus size={24}/></span>Adicionar produto
+      </button>
+    </div>
+    {panel && <ProductEditor {...props} panel={panel} dismiss={()=>setPanel(null)}/>}
+  </section>
+}
+
+function ProductEditor({
   adminToken,
   homeBanner,
   products,
   categories,
   webhookLogs,
   onRefresh,
-  onNotice,
-}: AdminHomeProductsProps) {
+  onNotice:notify,panel,dismiss
+}:AdminHomeProductsProps & {panel:Panel;dismiss:()=>void}){
+  const modal=useRef<HTMLDialogElement>(null)
+  const [notice,setNotice]=useState<{type:string;text:string}|null>(null)
+  function onNotice(type:'ok'|'error',text:string){
+    setNotice({type,text})
+    notify(type,text)
+  }
+  useLayoutEffect(()=>{
+    const dialog=modal.current!
+    if(typeof panel==='object')startEditProduct(panel)
+    const overflow=document.body.style.overflow
+    document.body.style.overflow='hidden'
+    dialog.showModal()
+    return ()=>{dialog.close();document.body.style.overflow=overflow}
+  },[])
+
   // Home Banner form state
   const [packFiles,setPackFiles]=useState<File[]>([]);
   const [progress,setProgress]=useState('');
@@ -89,7 +137,7 @@ export function AdminHomeProducts({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Edit product state
-  const [editingId, setEditingId] = useState<string | null>(null);
+
   const [editTitle, setEditTitle] = useState('');
   const [editDesc, setEditDesc] = useState('');
   const [editPrice, setEditPrice] = useState('');
@@ -226,7 +274,7 @@ export function AdminHomeProducts({
         }catch{configured=false}
       }
       const failure=await uploadPngs(created.id,adminToken,packFiles,setProgress);
-      setPackFiles([]);setOpened(created.id);
+      setPackFiles([]);
       setKiwiSecret('');setKiwiProduct('');setKiwiActive(true);
       setTitle('');
       setDescription('');
@@ -240,6 +288,7 @@ export function AdminHomeProducts({
       }
       if (coverInputRef.current) coverInputRef.current.value = '';
       await onRefresh();
+      dismiss();
       if(failure)return onNotice('error','Produto criado. '+failure);
       if(!configured)return onNotice('error','Produto criado. Confira o token e use um ID exclusivo da Kiwify no cartão do produto.');
       onNotice('ok', 'Produto visível na Home. Confira a Kiwify e os arquivos antes de divulgar.');
@@ -251,7 +300,7 @@ export function AdminHomeProducts({
   }
 
   function startEditProduct(p: StoreProduct) {
-    setEditingId(p.id);
+    
     setEditTitle(p.title);
     setEditDesc(p.description);
     setEditPrice(p.priceLabel);
@@ -277,10 +326,10 @@ export function AdminHomeProducts({
         linkedCategoryId: editAccessType === 'category' ? editLinkedCatId : null,
         cover: editCoverFile,
       });
-      setEditingId(null);
+      
       setEditCoverFile(null);
       await onRefresh();
-      onNotice('ok', 'Produto atualizado.');
+      dismiss();onNotice('ok', 'Produto atualizado.');
     } catch (err) {
       onNotice('error', err instanceof Error ? err.message : 'Erro ao atualizar produto.');
     } finally {
@@ -307,7 +356,7 @@ export function AdminHomeProducts({
       await api.deleteProduct(adminToken, productId);
       setConfirmDeleteId(null);
       await onRefresh();
-      onNotice('ok', 'Produto removido.');
+      dismiss();onNotice('ok', 'Produto removido.');
     } catch (err) {
       onNotice('error', err instanceof Error ? err.message : 'Erro ao remover produto.');
     } finally {
@@ -330,9 +379,17 @@ export function AdminHomeProducts({
 
   const displayedBannerPreview = bannerPreview || homeBanner.imageUrl;
 
-  return (
-    <div className="space-y-8">
-      {/* 1. Fixed Home Cover/Banner for Figurinhas */}
+  const busy=!!busyProductId||creatingProduct||savingBanner
+  const heading=panel==='new'?'Adicionar produto':panel==='banner'?'Figurinhas':panel==='kiwi'?'Kiwify e logs':panel.title
+  return <dialog ref={modal} aria-label={heading} onCancel={e=>{e.preventDefault();if(!busy)dismiss()}}
+    className="m-auto w-[96vw] max-w-4xl max-h-[92dvh] rounded-2xl bg-white text-[#4A0D2E] shadow-xl backdrop:bg-black/55 p-0 overflow-y-auto overscroll-contain [overflow-wrap:anywhere] [&_input]:max-w-full [&_input]:min-w-0">
+    <div className="sticky top-0 z-20 bg-white border-b border-[#4A0D2E]/10 px-4 py-2">
+      <div className="flex items-center justify-between gap-2"><h2 className="truncate font-display font-bold text-lg">{heading}</h2>
+        <button type="button" aria-label="Fechar configurações" disabled={busy} onClick={dismiss} className="shrink-0 size-11 grid place-items-center rounded-full hover:bg-stone-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E]"><X size={20}/></button>
+      </div>
+      {notice&&<p role="status" className={notice.type==='ok'?'text-sm text-emerald-800':'text-sm text-red-700'}>{notice.text}</p>}
+    </div>
+    {panel==='banner' && (
       <section className="rounded-2xl bg-white border border-[#4A0D2E]/10 p-5 sm:p-6 space-y-5">
         <div>
           <h2 className="font-display font-bold text-lg text-[#4A0D2E]">
@@ -462,10 +519,11 @@ export function AdminHomeProducts({
           </button>
         </form>
       </section>
-
+)}
+    {panel==='kiwi' && (
       <CaktoPanel kiwi token={adminToken} logs={webhookLogs} />
-
-      {/* 2. Create New Product */}
+)}
+    {panel==='new' && (
       <section className="rounded-2xl bg-white border border-[#4A0D2E]/10 p-5 sm:p-6 space-y-5">
         <div>
           <h2 className="font-display font-bold text-lg text-[#4A0D2E]">
@@ -598,174 +656,18 @@ export function AdminHomeProducts({
           </div>
         </form>
       </section>
-
-      {/* 3. Registered Products & Webhook Controls */}
-      <section className="space-y-4">
-        <div className="flex items-end justify-between gap-4">
-          <div>
-            <h2 className="font-display font-bold text-lg text-[#4A0D2E]">
-              Produtos cadastrados ({products.length})
-            </h2>
-            <p className="text-xs sm:text-sm text-[#6E5A65]">
-              Na Kiwify, crie um webhook para cada pack e selecione compra aprovada, reembolso e chargeback. Use o mesmo produto no checkout e no order bump.
-            </p>
-          </div>
-        </div>
-
-        {products.length === 0 ? (
-          <div className="rounded-2xl bg-white border border-[#4A0D2E]/10 p-10 text-center">
-            <p className="font-display font-bold text-base text-[#4A0D2E]">
-              Nenhum produto extra cadastrado ainda
-            </p>
-            <p className="mt-1 text-sm text-[#6E5A65]">
-              Por enquanto, a aba Home exibirá apenas o banner fixo de Figurinhas. Cadastre seu primeiro produto acima quando quiser vender na Home.
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-5">
-            {products.map((product) => {
-              const isEditing = editingId === product.id;
-              const isBusy = busyProductId === product.id;
-
-              return (
-                <div
-                  key={product.id}
-                  className="rounded-2xl bg-white border border-[#4A0D2E]/10 p-5 space-y-5"
-                >
-                  {isEditing ? (
-                    <div className="space-y-4">
-                      <div className="flex items-center justify-between">
-                        <h3 className="font-display font-bold text-base text-[#4A0D2E]">
-                          Editando: {product.title}
-                        </h3>
-                        <button
-                          type="button"
-                          onClick={() => setEditingId(null)}
-                          className="p-1.5 rounded-lg text-[#7A6671] hover:text-[#4A0D2E] cursor-pointer"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <input
-                          type="text"
-                          value={editTitle}
-                          onChange={(e) => setEditTitle(e.target.value)}
-                          placeholder="Nome"
-                          className="sm:col-span-2 h-10 px-3 rounded-xl border border-[#4A0D2E]/18 text-sm"
-                        />
-                        <input
-                          type="text"
-                          value={editPrice}
-                          onChange={(e) => setEditPrice(e.target.value)}
-                          placeholder="Preço"
-                          className="h-10 px-3 rounded-xl border border-[#4A0D2E]/18 text-sm"
-                        />
-                      </div>
-
-                      <ShortDescription value={editDesc} onChange={setEditDesc} />
-
-                      <input
-                        type="url"
-                        value={editSalesUrl}
-                        onChange={(e) => setEditSalesUrl(e.target.value)}
-                        placeholder="Link da página de vendas (https://...)"
-                        className="w-full h-10 px-3 rounded-xl border border-[#4A0D2E]/18 text-sm"
-                      />
-
-                      <PackFiles key={product.id} product={product.id} title={product.title} token={adminToken} />
-                      <CoverDetails url={product.coverUrl} info={product.coverInfo}/>
-                      <CoverDetails file={editCoverFile}/>
-                      <p className="text-sm font-semibold">Trocar capa do produto · Arte sugerida 1000 × 1200 px · Conversão para WebP a 80%, até 1000 px de altura</p>
-                      <PromoFields value={editingPromo} change={setEditingPromo} link={editAccessUrl} setLink={setEditAccessUrl}/>
-                      <div className="flex flex-wrap items-center gap-3">
-                        <input
-                          type="file"
-                          aria-label="Trocar capa do produto"
-                          accept="image/png,image/jpeg,image/webp"
-                          onChange={(e) => setEditCoverFile(e.target.files?.[0] || null)}
-                          className="text-xs text-[#6E5A65] file:rounded-xl file:border file:px-3 file:py-2 file:mr-2 file:cursor-pointer"
-                        />
-                        <div className="ml-auto flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setEditingId(null)}
-                            className="px-4 py-2 rounded-xl border border-[#4A0D2E]/15 text-xs font-semibold text-[#4A0D2E] cursor-pointer"
-                          >
-                            Cancelar
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleSaveEdit(product.id)}
-                            className="px-4 py-2 rounded-xl bg-[#F9412E] hover:bg-[#E13220] text-white text-xs font-semibold cursor-pointer"
-                          >
-                            Salvar alterações
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      {/* Product Summary Header */}
-                      <div className="flex flex-col sm:flex-row gap-4">
-                        <div className="w-full sm:w-44 aspect-[5/6] rounded-xl overflow-hidden bg-[#1E121A] shrink-0 border border-[#4A0D2E]/10">
-                          {product.coverUrl ? (
-                            <img
-                              src={product.coverUrl}
-                              alt={product.title}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center text-xs text-white/50 px-3 text-center">
-                              Sem capa
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="flex-1 min-w-0 space-y-2">
-                          {product.coverInfo && <CoverDetails url={product.coverUrl} info={product.coverInfo}/>}
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <h3 className="font-display font-bold text-lg text-[#4A0D2E]">
-                                  {product.title}
-                                </h3>
-                                {product.priceLabel && (
-                                  <span className="text-xs font-bold text-[#F9412E]">
-                                    {product.priceLabel}
-                                  </span>
-                                )}
-                                <span
-                                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${
-                                    product.active
-                                      ? 'bg-emerald-50 text-emerald-700'
-                                      : 'bg-[#F2EDE7] text-[#6E5A65]'
-                                  }`}
-                                >
-                                  {product.active ? 'Visível na Home' : 'Oculto'}
-                                </span>
-                              </div>
-                              {product.description && (
-                                <p className="text-sm text-[#6E5A65] mt-0.5">{product.description}</p>
-                              )}
-                            </div>
-
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => startEditProduct(product)}
-                                title="Editar produto"
-                                className="p-2 rounded-lg border border-[#4A0D2E]/12 text-[#4A0D2E] hover:bg-[#FAF6F2] cursor-pointer"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
+)}
+    {typeof panel==='object' && products.filter(p=>p.id===panel.id).map(product=>{
+      const isBusy=busyProductId===product.id
+      return <div key={product.id} className="space-y-5 p-4 sm:p-6">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="mr-auto text-sm font-semibold">{product.active?'Visível na Home':'Oculto'}</span>
                               <button
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => handleToggleActive(product)}
-                                title={product.active ? 'Ocultar da Home' : 'Exibir na Home'}
+                                aria-label={product.active ? 'Ocultar da Home' : 'Exibir na Home'}
+                              title={product.active ? 'Ocultar da Home' : 'Exibir na Home'}
                                 className="p-2 rounded-lg border border-[#4A0D2E]/12 text-[#4A0D2E] hover:bg-[#FAF6F2] cursor-pointer"
                               >
                                 {product.active ? (
@@ -781,41 +683,81 @@ export function AdminHomeProducts({
                                   onClick={() => handleDeleteProduct(product.id)}
                                   className="px-2.5 py-1.5 rounded-lg bg-[#C82315] text-white text-xs font-semibold cursor-pointer"
                                 >
-                                  Confirmar
+                                  Confirmar exclusão
                                 </button>
                               ) : (
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteId(product.id)}
-                                  title="Excluir produto"
+                                  aria-label="Excluir produto" title="Excluir produto"
                                   className="p-2 rounded-lg border border-[#4A0D2E]/12 text-[#7A6671] hover:text-[#C82315] hover:border-[#C82315]/30 cursor-pointer"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
                               )}
                             </div>
-                          </div>
-
-                          <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-[#6E5A65]">
-                            <span className="inline-flex items-center gap-1 truncate max-w-full">
-                              <Link2 className="w-3.5 h-3.5 text-[#8E7784] shrink-0" />
-                              <strong className="text-[#4A0D2E]">Venda:</strong>{' '}
-                              <span className="truncate">{product.salesUrl}</span>
-                            </span>
-                            <span className="inline-flex items-center gap-1">
-                              <Unlock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                              <strong className="text-[#4A0D2E]">Libera:</strong>{' '}
-                              {product.accessType === 'category'
-                                ? categories.find((c) => c.id === product.linkedCategoryId)?.name ||
-                                  'Categoria'
-                                : product.accessUrl || 'PNGs individuais'}
-                            </span>
-                          </div>
-                        </div>
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <input
+                          type="text"
+                          value={editTitle}
+                          onChange={(e) => setEditTitle(e.target.value)}
+                          aria-label="Nome do produto" placeholder="Nome"
+                          className="sm:col-span-2 h-10 px-3 rounded-xl border border-[#4A0D2E]/18 text-sm"
+                        />
+                        <input
+                          type="text"
+                          value={editPrice}
+                          onChange={(e) => setEditPrice(e.target.value)}
+                          aria-label="Preço" placeholder="Preço"
+                          className="h-10 px-3 rounded-xl border border-[#4A0D2E]/18 text-sm"
+                        />
                       </div>
 
-                      <PackButton product={product.id} title={product.title} token={adminToken} styleClass="border rounded-xl px-4 py-3 font-semibold text-sm">Arquivos do pack</PackButton>
+                      <ShortDescription value={editDesc} onChange={setEditDesc} />
+
+                      <input
+                        type="url"
+                        aria-label="Link da página de vendas" value={editSalesUrl}
+                        onChange={(e) => setEditSalesUrl(e.target.value)}
+                        placeholder="Link da página de vendas (https://...)"
+                        className="w-full h-10 px-3 rounded-xl border border-[#4A0D2E]/18 text-sm"
+                      />
+
+                      <PromoFields value={editingPromo} change={setEditingPromo} link={editAccessUrl} setLink={setEditAccessUrl}/>
+                      <CoverDetails url={product.coverUrl} info={product.coverInfo}/>
+                      <CoverDetails file={editCoverFile}/>
+                      <p className="text-sm font-semibold">Trocar capa do produto · Arte sugerida 1000 × 1200 px · Conversão para WebP a 80%, até 1000 px de altura</p>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        <input
+                          type="file"
+                          aria-label="Trocar capa do produto"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={(e) => setEditCoverFile(e.target.files?.[0] || null)}
+                          className="text-xs text-[#6E5A65] file:rounded-xl file:border file:px-3 file:py-2 file:mr-2 file:cursor-pointer"
+                        />
+                        <div className="ml-auto flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isBusy} onClick={dismiss}
+                            className="px-4 py-2 rounded-xl border border-[#4A0D2E]/15 text-xs font-semibold text-[#4A0D2E] cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleSaveEdit(product.id)}
+                            className="px-4 py-2 rounded-xl bg-[#F9412E] hover:bg-[#E13220] text-white text-xs font-semibold cursor-pointer"
+                          >
+                            Salvar alterações
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                       <details className="group" open={opened===product.id} onToggle={e=>{if(e.currentTarget.open)setOpened(product.id);else setOpened(id=>id===product.id?'':id)}}><summary className="cursor-pointer text-sm font-semibold text-[#4A0D2E] py-2">Configurar Kiwify e ver logs</summary>{opened===product.id&&<CaktoPanel kiwi item={product} token={adminToken} logs={webhookLogs}/>}</details>
+                      <PackFiles key={product.id} product={product.id} title={product.title} token={adminToken} />
                       <div>
                         {/* Unlocked Emails List */}
                         {product.unlockedEmails.length > 0 && (
@@ -845,17 +787,9 @@ export function AdminHomeProducts({
                           </div>
                         )}
                       </div>
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-    </div>
-  );
+      </div>
+    })}
+  </dialog>
 }
 
 function ShortDescription({value,onChange}:{value:string;onChange:(v:string)=>void}){
