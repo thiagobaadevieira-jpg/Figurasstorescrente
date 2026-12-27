@@ -24,6 +24,7 @@ fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 interface CategoryRecord {
   id: string;
+  coverInfo?: string | null;
   coverUrl?: string | null;
   coverFilename?: string | null;
   name: string;
@@ -1005,22 +1006,33 @@ export async function startServer() {
   });
 
   app.patch('/api/admin/categories/:id/cover', requireAdmin, (req, res) => {
-    mediaUpload.single('cover')(req,res,(err:unknown)=>{
+    mediaUpload.single('cover')(req,res,async(err:unknown)=>{
       if(err) return res.status(400).json({error:'Arquivo acima do limite de 6 MB.'});
       const category=db.categories.find(c=>c.id===req.params.id);
       if(!category) return res.sendStatus(404);
-      if(req.body?.removeCover==='true'){
+      if(!req.file && req.body?.removeCover==='true'){
+        category.coverInfo=null;
         removeUploadFile(category.coverFilename);
         category.coverFilename=null;category.coverUrl=null;
       }
       if(req.file){
         const fmt=detectImageFormat(req.file.buffer);
         if(!fmt) return res.status(400).json({error:'Envie uma imagem PNG, JPG ou WebP válida.'});
-        const filename='category-'+crypto.randomUUID().slice(0,10)+fmt.ext;
-        fs.writeFileSync(path.join(UPLOADS_DIR,filename),req.file.buffer);
-        removeUploadFile(category.coverFilename);
-        category.coverFilename=filename;
-        category.coverUrl='/uploads/'+filename;
+        try {
+          const {data,info}=await sharp(req.file.buffer,{limitInputPixels:40000000})
+            .rotate()
+            .resize(1000,625,{fit:'contain',background:{r:0,g:0,b:0,alpha:0}})
+            .webp({quality:80}).toBuffer({resolveWithObject:true});
+          const coverInfo=info.width+' × '+info.height+' px · WebP · '+(data.length/1000).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:2})+' KB · qualidade 80%';
+          const filename='category-'+crypto.randomUUID().slice(0,10)+'.webp';
+          fs.writeFileSync(path.join(UPLOADS_DIR,filename),data);
+          removeUploadFile(category.coverFilename);
+          category.coverFilename=filename;
+          category.coverUrl='/uploads/'+filename;
+          category.coverInfo=coverInfo;
+        } catch {
+          return res.status(400).json({error:'Não foi possível converter a capa. Confira o arquivo e tente novamente.'});
+        }
       }
       category.updatedAt=new Date().toISOString();saveDb(db);res.json(category);
     });
