@@ -421,6 +421,33 @@ async function saveThumb(file:string,bytes:Buffer){
 
 // Only marketing art, never stickers or downloadable packs.
 const coverPattern=/^(prod|banner)-[a-f0-9]{8}-[a-f0-9]\.(png|jpg|jpeg|webp|avif)$/i;
+// Only active promotional artwork is eligible for shared caching.
+export async function publicArtList(){
+  const rows=await sql`select file from (
+    select data->>'filename' as file,0 as kind,0 as rank from colae.banners where id='home'
+    union all
+    select data->>'coverFilename',1,(data->>'order')::int from colae.products where data->>'active'='true'
+  ) art where file is not null order by kind,rank limit 4`
+  return rows.map(r=>r.file).filter(f=>coverPattern.test(f))
+}
+async function variant(bytes:Buffer,width:number){
+  const resized=await sharp(bytes,{limitInputPixels:40000000}).rotate()
+    .resize({width,withoutEnlargement:true}).webp({quality:80}).toBuffer()
+  return resized
+}
+export async function publicArt(file:string,width:number){
+  if(!coverPattern.test(file)||![400,800].includes(width))return null
+  const key='art-v2-'+width+':'+file
+  const [row]=await sql`select (select content from colae.thumbnails where filename=${key}) as bytes
+    where exists(select 1 from colae.products where data->>'active'='true' and data->>'coverFilename'=${file})
+    or exists(select 1 from colae.banners where id='home' and data->>'filename'=${file})`
+  if(!row)return null
+  if(row.bytes)return row.bytes
+  const [base]=await sql`select content from colae.thumbnails where filename=${'home-v1:'+file}`
+  const result=await variant(base?.content??await prepareCover(file),width)
+  await saveThumb(key,result).catch(()=>console.warn('Cover variant cache unavailable'))
+  return result
+}
 const makingCovers=new Map<string,Promise<Buffer>>();
 function prepareCover(file:string,source?:Buffer){
   const pending=makingCovers.get(file);
@@ -433,7 +460,8 @@ function prepareCover(file:string,source?:Buffer){
       art.clone().resize(24,29,{fit:'inside',withoutEnlargement:true}).webp({quality:45}).toBuffer()
     ]);
     const optimized=scaled;
-    await Promise.all([saveThumb('home-v1:'+file,optimized),saveThumb('tiny-v1:'+file,tiny)]).catch(()=>console.warn('Home cover cache unavailable'));
+    await Promise.all([saveThumb('home-v1:'+file,optimized),saveThumb('tiny-v1:'+file,tiny),
+      ...[400,800].map(async width=>saveThumb('art-v2-'+width+':'+file,await variant(optimized,width)))]).catch(()=>console.warn('Home cover cache unavailable'));
     return optimized;
   })().finally(()=>makingCovers.delete(file));
   makingCovers.set(file,task);

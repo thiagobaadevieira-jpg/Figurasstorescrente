@@ -617,7 +617,7 @@ export function ClientCatalog({
                     const cardInner = (
                       <span className="relative isolate flex flex-1 w-full flex-col items-center justify-between overflow-hidden bg-gradient-to-br from-[#4A0D2E] to-[#240616] text-white [container-type:inline-size]">
                         {product.coverUrl ? (
-                          <HomeCover key={product.coverUrl} src={product.coverUrl} alt={product.title} tiny={product.tiny} priority={index<2} />
+                          <HomeCover key={product.coverUrl} src={product.coverUrl} alt={product.title} tiny={product.tiny} priority={index<3} />
                         ) : (
                           <span className={`absolute inset-x-[8%] top-[17%] ${product.description ? "bottom-[39%]" : "bottom-[20%]"} flex flex-col justify-center gap-3 [overflow-wrap:anywhere]`}>
                             <span className="font-display text-[8cqw] font-bold leading-tight line-clamp-3">{product.title}</span>
@@ -1256,16 +1256,21 @@ function HomeCover({src,alt,tiny,priority,contain=false}:{
   src:string;alt:string;tiny?:string;priority:boolean;contain?:boolean
 }){
   const [loaded,setLoaded]=useState(false);
-  const [fallback,setFallback]=useState(false);
+  const [fallback,setFallback]=useState(0);
+  const file=src.match(/^\/uploads\/((?:prod|banner)-[a-f0-9]{8}-[a-f0-9]\.(?:png|jpe?g|webp|avif))$/i)?.[1];
+  const art=file && !fallback ? '/preview/art-v2/' : '';
   const optimized=src.replace(/^\/uploads\/(?=(prod|banner)-)/,'/preview/home/');
   return <span className={`absolute inset-0 overflow-hidden pointer-events-none ${contain?'':'-z-10'}`}>
     {!loaded && (tiny
       ? <img src={'data:image/webp;base64,'+tiny} alt="" className="absolute inset-0 w-full h-full object-cover blur-md scale-110"/>
       : <span className="absolute inset-0 grid place-items-center px-6 bg-gradient-to-br from-[#682245] to-[#29091f] motion-safe:animate-pulse text-center text-xl font-bold text-white">{alt}</span>)}
-    <img src={fallback?src:optimized} alt={alt} draggable={false}
+    <picture>
+      {art && <source media="(max-width: 639px)" srcSet={art+'400/'+file}/>}
+      <img src={art?art+'800/'+file:fallback===2?src:optimized} alt={alt} draggable={false}
       loading={priority?'eager':'lazy'} fetchPriority={priority?'high':'auto'} decoding="async"
-      onLoad={()=>setLoaded(true)} onError={()=>setFallback(true)}
-      className={`absolute inset-0 w-full h-full motion-safe:transition-opacity duration-200 ${contain?'object-contain':'object-cover'} ${loaded?'opacity-100':'opacity-0'}`}/>
+      onLoad={()=>setLoaded(true)} onError={()=>setFallback(n=>Math.min(2,n+1))}
+      className={`absolute inset-0 w-full h-full motion-safe:transition-opacity duration-100 ${contain?'object-contain':'object-cover'} ${loaded?'opacity-100':'opacity-0'}`}/>
+    </picture>
   </span>
 }
 

@@ -1,5 +1,5 @@
 import {optimizeCover} from './cover.js';
-import {loginAllowed,signInClient,endClientSession,sessionEmail,publicSummary,customerCatalog,copyOne,mediaBytes,homeCover,smallPreview} from './store.js';
+import {publicArtList,publicArt,loginAllowed,signInClient,endClientSession,sessionEmail,publicSummary,customerCatalog,copyOne,mediaBytes,homeCover,smallPreview} from './store.js';
 import {registerKiwi,simulateKiwi} from './kiwify.js';
 import {parseSale,decide} from './cakto.js';
 import {clientAccess,promoUpload,addPng,packFiles,removePng,ownedProducts,logReceipt,receipts,integration,saveIntegration,recordSale} from './store.js';
@@ -590,6 +590,24 @@ export async function startServer() {
 
   app.disable('x-powered-by');
   app.use(express.json({limit:'2mb'}));
+
+  app.get('/preview/art-v2/list',async(_req,res)=>{
+    if(!live())return res.sendStatus(404)
+    try{
+      const list=await publicArtList()
+      res.set({'Cache-Control':'public, max-age=30','Vercel-CDN-Cache-Control':'public, s-maxage=60'}).json(list)
+    }catch{res.set('Cache-Control','no-store').sendStatus(503)}
+  })
+  app.get('/preview/art-v2/:size/:file',async(req,res)=>{
+    if(!live()||!['400','800'].includes(req.params.size))return res.sendStatus(404)
+    try{
+      const bytes=await publicArt(req.params.file,Number(req.params.size))
+      if(!bytes)return res.set('Cache-Control','no-store').sendStatus(404)
+      res.set({'Cache-Control':'public, max-age=31536000, immutable',
+        'Vercel-CDN-Cache-Control':'public, s-maxage=31536000',
+        'X-Content-Type-Options':'nosniff'}).type('webp').send(bytes)
+    }catch{res.set('Cache-Control','no-store').sendStatus(503)}
+  })
 
   app.use('/api',async(req,res,next)=>{
     res.setHeader('Cache-Control','private, no-store')
