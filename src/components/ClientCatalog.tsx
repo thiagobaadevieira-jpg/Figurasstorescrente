@@ -954,9 +954,9 @@ export function ClientCatalog({
                       }}
                       className="group text-left rounded-2xl bg-white border border-[#4A0D2E]/10 hover:border-[#F9412E]/50 transition-all duration-200 overflow-hidden flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E]"
                     >
-                      <div className="aspect-[8/5] sm:aspect-auto sm:h-48 w-full bg-[#1E121A] overflow-hidden">
+                      <div className={category.coverUrl ? 'aspect-[8/5] w-full overflow-hidden' : 'aspect-[8/5] sm:aspect-auto sm:h-48 w-full bg-[#1E121A] overflow-hidden'}>
                         {category.coverUrl ? (
-                          <CategoryImage key={category.coverUrl} src={category.coverUrl} alt={'Capa de '+category.name} early={index<3} />
+                          <CategoryImage key={category.coverUrl} src={categoryCoverSrc(category.coverUrl)} alt={'Capa de '+category.name} early={index<3} />
                         ) : samples.length ? (
                           <CategoryMontage key={coverList[index]} src={coverList[index]} early={index<3} items={samples.slice(0,6)} />
                         ) : (
@@ -1281,11 +1281,15 @@ function CardDescription({text,overlay=false}:{text:string;overlay?:boolean}){
 }
 
 function categoryImage(category:Category,items:Sticker[]){
-  if(category.coverUrl)return category.coverUrl;
+  if(category.coverUrl)return categoryCoverSrc(category.coverUrl);
   const first=items.slice(0,6);
   if(!first.length||first.some(item=>item.kind!=='upload'))return '';
   const version=first.map(item=>item.imageUrl||item.id).join(',');
   return '/preview/mosaic/'+encodeURIComponent(category.id)+'.webp?v='+encodeURIComponent(version);
+}
+
+function categoryCoverSrc(url:string){
+  return /^\/uploads\/category-[\w-]+\.webp$/.test(url) ? url+'?fit=trim' : url;
 }
 
 function CategoryImage({src,alt,early,onError}:{src:string;alt:string;early:boolean;onError?:()=>void}){
@@ -1305,7 +1309,7 @@ function CategoryImage({src,alt,early,onError}:{src:string;alt:string;early:bool
   },[src,early]);
   return <img ref={ref} src={src} alt={alt} loading={early?'eager':'lazy'}
     fetchPriority={early?'high':'auto'} decoding="async" onError={onError}
-    className={alt?'w-full h-full object-contain':'w-full h-full object-contain bg-checker-light'}/>;
+    className={alt?'w-full h-full object-cover':'w-full h-full object-contain bg-checker-light'}/>;
 }
 
 function CategoryMontage({src,items,early}:{src:string;items:Sticker[];early:boolean}){

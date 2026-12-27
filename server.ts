@@ -746,6 +746,14 @@ export async function startServer() {
       const bytes=montage||mini?await smallPreview(montage?file.slice(0,-5):file,montage,clientToken(req),admin):cover?await homeCover(file,clientToken(req),admin):await mediaBytes(file,thumb,clientToken(req),admin);
       if(!bytes)return res.sendStatus(404);
       res.set({'Cache-Control':(montage||cover||/^category-[a-f0-9]{8}-[a-f0-9]\./i.test(file))?'private, max-age=604800, immutable':mini?'private, max-age=300':thumb?'private, no-cache, must-revalidate':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff'});
+      if(!thumb && req.query.fit==='trim' && /^category-[\w-]+\.webp$/.test(file)){
+        const image=sharp(bytes);
+        if((await image.metadata()).hasAlpha){
+          const filled=await image.trim({background:'#00000000',threshold:1})
+            .resize(1000,625,{fit:'cover',position:'centre'}).webp({quality:80}).toBuffer();
+          return res.type('webp').send(filled);
+        }
+      }
       res.type(thumb?'webp':file.split('.').pop()!).send(bytes);
     } catch {res.sendStatus(503)}
   })
@@ -1021,14 +1029,14 @@ export async function startServer() {
         try {
           const {data,info}=await sharp(req.file.buffer,{limitInputPixels:40000000})
             .rotate()
-            .resize(1000,625,{fit:'contain',background:{r:0,g:0,b:0,alpha:0}})
+            .resize(1000,625,{fit:'cover',position:'centre'})
             .webp({quality:80}).toBuffer({resolveWithObject:true});
           const coverInfo=info.width+' × '+info.height+' px · WebP · '+(data.length/1000).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:2})+' KB · qualidade 80%';
           const filename='category-'+crypto.randomUUID().slice(0,10)+'.webp';
           fs.writeFileSync(path.join(UPLOADS_DIR,filename),data);
           removeUploadFile(category.coverFilename);
           category.coverFilename=filename;
-          category.coverUrl='/uploads/'+filename;
+          category.coverUrl='/uploads/'+filename+'?fit=2';
           category.coverInfo=coverInfo;
         } catch {
           return res.status(400).json({error:'Não foi possível converter a capa. Confira o arquivo e tente novamente.'});
