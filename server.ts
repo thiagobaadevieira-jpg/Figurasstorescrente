@@ -1,4 +1,4 @@
-import {loginAllowed,signInClient,endClientSession,sessionEmail,publicSummary,customerCatalog,copyOne,mediaBytes,homeCover} from './store.js';
+import {loginAllowed,signInClient,endClientSession,sessionEmail,publicSummary,customerCatalog,copyOne,mediaBytes,homeCover,smallPreview} from './store.js';
 import {registerKiwi,simulateKiwi} from './kiwify.js';
 import {parseSale,decide} from './cakto.js';
 import {addPng,packFiles,removePng,ownedProducts,logReceipt,receipts,integration,saveIntegration,recordSale} from './store.js';
@@ -698,7 +698,7 @@ export async function startServer() {
       return res.sendStatus(401);
     return writes(req,res,next);
   });
-  if(process.env.VERCEL) app.get(['/uploads/:file','/preview/:file','/preview/home/:file'],async(req,res)=>{
+  if(process.env.VERCEL) app.get(['/uploads/:file','/preview/:file','/preview/home/:file','/preview/mosaic/:file','/preview/mini/:file'],async(req,res)=>{
     const file=req.params.file
     if(previewOnly || !/^[a-zA-Z0-9_-]+[.](png|jpg|jpeg|avif|webp)$/i.test(file)) return res.sendStatus(404)
     try {
@@ -709,9 +709,11 @@ export async function startServer() {
         res.locals.admin={jwt};allowMedia(res);admin=true;
       }
       const cover=req.path.startsWith('/preview/home/');
-      const bytes=cover?await homeCover(file,clientToken(req),admin):await mediaBytes(file,thumb,clientToken(req),admin);
+      const montage=req.path.startsWith('/preview/mosaic/');
+      const mini=req.path.startsWith('/preview/mini/');
+      const bytes=montage||mini?await smallPreview(montage?file.slice(0,-5):file,montage,clientToken(req),admin):cover?await homeCover(file,clientToken(req),admin):await mediaBytes(file,thumb,clientToken(req),admin);
       if(!bytes)return res.sendStatus(404);
-      res.set({'Cache-Control':cover?'private, max-age=604800, immutable':thumb?'private, no-cache, must-revalidate':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff'});
+      res.set({'Cache-Control':montage||mini?'private, max-age=300':cover?'private, max-age=604800, immutable':thumb?'private, no-cache, must-revalidate':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff'});
       res.type(thumb?'webp':file.split('.').pop()!).send(bytes);
     } catch {res.sendStatus(503)}
   })

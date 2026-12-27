@@ -565,7 +565,7 @@ export function ClientCatalog({
                       <div aria-hidden="true" className="mt-[4cqw] flex justify-center gap-[2.7cqw] w-full">
                         {bannerPhrases.map(stk => (
                           <div key={stk.id} className="w-[23cqw] h-[23cqw] rounded-[4cqw] bg-white/10 border border-white/20 p-[1.5cqw]">
-                            <StickerPreview sticker={stk} />
+                            <MiniSticker sticker={stk} />
                           </div>
                         ))}
                       </div>
@@ -591,7 +591,7 @@ export function ClientCatalog({
                           </span>
                         )}
                         {product.description && <CardDescription text={product.description} overlay={!!product.coverUrl} />}
-                        <CardControls unlocked={isUnlocked} label={isUnlocked ? 'Abrir produto' : 'Comprar agora'} />
+                        <CardControls unlocked={isUnlocked} label={isUnlocked ? 'Abrir produto' : 'Saiba mais'} />
                       </span>
                     );
 
@@ -922,18 +922,7 @@ export function ClientCatalog({
                         {category.coverUrl ? (
                           <img src={category.coverUrl} alt={'Capa de '+category.name} loading="lazy" className="w-full h-full object-contain" />
                         ) : samples.length ? (
-                          <div aria-hidden="true" className="grid grid-cols-3 grid-rows-2 h-full w-full gap-x-3 gap-y-2 px-3 py-2 bg-checker-light">
-                            {Array.from({ length: 6 }, (_, index) => {
-                              const row = Math.floor(index / 3);
-                              const shift = 3 % samples.length === 0 ? row : 0;
-                              const item = samples[(index + shift) % samples.length];
-                              return (
-                                <div key={index} className="min-w-0 min-h-0">
-                                  <StickerPreview sticker={item} />
-                                </div>
-                              );
-                            })}
-                          </div>
+                          <CategoryMontage id={category.id} items={samples.slice(0,6)} />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-sm text-white/60">Sem figurinhas</div>
                         )}
@@ -1245,4 +1234,27 @@ function CardDescription({text,overlay=false}:{text:string;overlay?:boolean}){
       </span>
     </span>
   );
+}
+
+function CategoryMontage({id,items}:{id:string;items:Sticker[]}){
+  const [failed,setFailed]=useState(false);
+  const version=items.map(s=>s.id).join(',');
+  if(!failed && items.every(s=>s.kind==='upload')){
+    return <img src={'/preview/mosaic/'+encodeURIComponent(id)+'.webp?v='+encodeURIComponent(version)}
+      loading="lazy" decoding="async" alt="" onError={()=>setFailed(true)}
+      className="w-full h-full object-contain bg-checker-light"/>;
+  }
+  return <div aria-hidden="true" className="grid grid-cols-3 grid-rows-2 h-full w-full gap-x-3 gap-y-2 px-3 py-2 bg-checker-light">
+    {Array.from({length:6},(_,i)=>{
+      const shift=3%items.length===0?Math.floor(i/3):0;
+      return <div key={i} className="min-w-0 min-h-0"><StickerPreview sticker={items[(i+shift)%items.length]} /></div>;
+    })}
+  </div>;
+}
+
+function MiniSticker({sticker}:{sticker:Sticker}){
+  const [failed,setFailed]=useState(false);
+  if(failed||!sticker.imageUrl?.startsWith('/uploads/'))return <StickerPreview sticker={sticker}/>;
+  return <img src={sticker.imageUrl.replace('/uploads/','/preview/mini/')} alt="" draggable={false}
+    decoding="async" onError={()=>setFailed(true)} className="w-full h-full object-contain"/>;
 }

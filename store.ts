@@ -441,3 +441,31 @@ export async function homeCover(file:string,token:string,admin:boolean){
   if(!row)return null;
   return row.bytes??prepareCover(file);
 }
+
+import {miniPng,mosaic} from './miniatures.js';
+
+export async function smallPreview(id:string,category:boolean,token:string,admin:boolean){
+  if(!admin&&!token)return null;
+  const auth=admin?sql`true`:sql`exists(select 1 from colae.client_sessions x join colae.clients c on c.id=x.client_id
+    where x.digest=${digest(token)} and x.expires_at>now() and c.data->>'authorized'='true')`;
+  const filter=category?sql`s.category_id=${id}`:sql`s.data->>'filename'=${id}`;
+  // Derive the cache key from the same ordered filenames as the catalog.
+  const [row]=await sql`with chosen as (
+    select s.data->>'filename' as file,s.data->>'createdAt' as created,s.id
+    from colae.stickers s where ${auth} and ${filter} and ${visibleStickers()}
+    order by created desc,s.id limit 6
+  ), selection as (
+    select array_agg(file order by created desc,id) as files from chosen
+  )
+  select files, t.content, k.filename as key from selection
+  cross join lateral (select ${category?'grid-v1:':'mini-v1:'}::text || array_to_string(files,',') as filename) k
+  left join colae.thumbnails t on t.filename=k.filename where files is not null`;
+  if(!row||row.files.some((file:string)=>!file))return null;
+  if(row.content)return row.content;
+  const tiles=await sql`select filename,content from colae.thumbnails where filename in ${sql(row.files)}`;
+  const sources:Buffer[]=row.files.map((file:string)=>tiles.find(t=>t.filename===file)?.content);
+  if(sources.some(input=>!input))return null;
+  const result=category?await mosaic(sources):await sharp(await miniPng(sources[0])).webp({quality:82}).toBuffer();
+  await saveThumb(row.key,result).catch(()=>{});
+  return result;
+}
