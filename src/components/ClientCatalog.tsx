@@ -570,7 +570,7 @@ export function ClientCatalog({
                   {homeBanner.imageUrl ? (
                     <HomeCover key={homeBanner.imageUrl} src={homeBanner.imageUrl} tiny={homeBanner.tiny} alt={homeBanner.title || "Figurinhas para Stories"} priority contain />
                   ) : (
-                    <div className="absolute inset-x-0 top-[13%] bottom-[18%] flex flex-col items-center justify-center [overflow-wrap:anywhere]">
+                    <div className="absolute inset-x-0 top-[13%] bottom-[39%] flex flex-col items-center justify-center [overflow-wrap:anywhere]">
                     <h2 className="w-[88%] font-display font-extrabold text-[9.6cqw] leading-[1.04] tracking-tight text-balance">
                       {homeBanner.title}
                     </h2>
@@ -583,11 +583,9 @@ export function ClientCatalog({
                         ))}
                       </div>
                     )}
-                    <p className="mt-[4cqw] w-[94%] text-[5.1cqw] leading-tight sm:w-[84%] sm:text-[4.4cqw] sm:leading-[1.38] text-balance">
-                      {homeBanner.subtitle}
-                    </p>
                     </div>
                   )}
+                  {!homeBanner.imageUrl && <CardDescription text={homeBanner.subtitle} />}
                   <CardControls unlocked label={homeBanner.ctaLabel || 'Abrir figurinhas'} />
                 </div>
               </button>
@@ -601,18 +599,11 @@ export function ClientCatalog({
                         {product.coverUrl ? (
                           <HomeCover key={product.coverUrl} src={product.coverUrl} alt={product.title} tiny={product.tiny} priority={index<2} />
                         ) : (
-                          <span className={`absolute inset-x-[8%] top-[17%] ${!isUnlocked && product.description ? "bottom-[36%]" : "bottom-[20%]"} flex flex-col justify-center gap-3 [overflow-wrap:anywhere]`}>
+                          <span className={`absolute inset-x-[8%] top-[17%] ${product.description ? "bottom-[39%]" : "bottom-[20%]"} flex flex-col justify-center gap-3 [overflow-wrap:anywhere]`}>
                             <span className="font-display text-[8cqw] font-bold leading-tight line-clamp-3">{product.title}</span>
-                            {isUnlocked && product.description && <span className="text-[4cqw] text-white/90 line-clamp-2 whitespace-pre-wrap">{product.description}</span>}
                           </span>
                         )}
-                        {!isUnlocked && product.description && (
-                          <span className="absolute inset-x-0 bottom-0 h-[47%] bg-gradient-to-t from-black/80 via-black/65 to-transparent">
-                            <span className="absolute bottom-[25cqw] sm:bottom-[23cqw] inset-x-[3%] text-[5.1cqw] sm:text-[4.4cqw] text-center leading-tight whitespace-pre-wrap [overflow-wrap:anywhere] line-clamp-2">
-                              {product.description}
-                            </span>
-                          </span>
-                        )}
+                        {product.description && <CardDescription text={product.description} overlay={!!product.coverUrl} />}
                         <CardControls unlocked={isUnlocked} label={isUnlocked ? 'Abrir produto' : 'Comprar agora'} />
                       </span>
                     );
@@ -1257,4 +1248,14 @@ function HomeCover({src,alt,tiny,priority,contain=false}:{
       onLoad={()=>setLoaded(true)} onError={()=>setFallback(true)}
       className={`absolute inset-0 w-full h-full motion-safe:transition-opacity duration-200 ${contain?'object-contain':'object-cover'} ${loaded?'opacity-100':'opacity-0'}`}/>
   </span>
+}
+
+function CardDescription({text,overlay=false}:{text:string;overlay?:boolean}){
+  return (
+    <span className={`absolute inset-x-0 top-1/2 bottom-0 pointer-events-none ${overlay?'bg-gradient-to-t from-black/80 via-black/65 to-transparent':''}`}>
+      <span className="absolute top-[28%] inset-x-[3%] sm:inset-x-[8%] h-[2.76em] text-center text-white text-[5.1cqw] leading-tight sm:text-[4.4cqw] sm:leading-[1.38]">
+        <span className="line-clamp-2 whitespace-pre-wrap text-balance [overflow-wrap:anywhere]">{text}</span>
+      </span>
+    </span>
+  );
 }
