@@ -1336,16 +1336,19 @@ function PromoCard({price,file,title,checkout,classes,children}:{price:string;fi
     if(open)video.current?.play().catch(()=>setPaused(true))
   },[open])
   return <>
-    <button type="button" className={classes} aria-haspopup="dialog" onClick={()=>{
+    <button type="button" className={classes} aria-haspopup="dialog" onClick={event=>{
+      if(dialog.current)dialog.current.dataset.keyboard=String(event.detail===0)
       setFailed(false)
       setPaused(false)
       setOpen(true)
       dialog.current?.showModal()
     }}>{children}</button>
-    <dialog ref={dialog} aria-label={title} onClose={()=>setOpen(false)}
+    <dialog ref={dialog} aria-label={title}
+      onKeyDown={e=>{if(e.key==='Tab')e.currentTarget.dataset.keyboard='true'}}
+      onPointerDown={e=>{e.currentTarget.dataset.keyboard='false'}} onClose={()=>setOpen(false)}
       onClick={e=>{if(e.target===e.currentTarget)e.currentTarget.close()}}
-      className="m-auto rounded-2xl bg-[#26051a] text-white backdrop:bg-black/75 w-[min(92vw,400px,48dvh)] p-0">
-      <button type="button" aria-label="Fechar" onClick={()=>dialog.current?.close()} className="absolute z-10 top-0 right-0 size-11 flex justify-end items-start pt-1 pr-2.5 text-2xl leading-none text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">×</button>
+      className="group/promo m-auto rounded-2xl bg-[#26051a] text-white backdrop:bg-black/75 w-[min(92vw,400px,48dvh)] p-0">
+      <button type="button" aria-label="Fechar" onClick={()=>dialog.current?.close()} className="absolute z-10 top-0 right-0 size-11 appearance-none border-0 bg-transparent [-webkit-tap-highlight-color:transparent] focus:outline-none group-data-[keyboard=true]/promo:focus:ring-2 group-data-[keyboard=true]/promo:focus:ring-inset group-data-[keyboard=true]/promo:focus:ring-white flex justify-end items-start pt-1 pr-2.5 text-2xl leading-none text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">×</button>
       {open && (failed?<p className="px-4 py-16 text-center">Vídeo indisponível. Você pode continuar para a página de compra.</p>:
         <button type="button" className="relative block w-full" aria-label={paused?'Reproduzir vídeo':'Pausar vídeo'}
           onClick={()=>{
