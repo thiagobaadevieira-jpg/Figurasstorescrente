@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,useLayoutEffect,useMemo} from 'react'
-import {ArrowLeft,EllipsisVertical,Copy,Download,Share2,Trash2,Upload,X} from 'lucide-react'
+import {ArrowLeft,Copy,Download,Share2,Trash2,Upload,X} from 'lucide-react'
 
 type Item={id:number;name:string;width:number;height:number}
 function layout(items:Item[],space:number,admin:boolean){
@@ -147,19 +147,42 @@ function Tile({item,token,admin,active,choose}:{item:Item;token?:string;admin?:b
       setViewer(true)
     }finally{if(seq===intent.current)setLoading(false)}
   }
+  const press=useRef({timer:0,x:0,y:0,held:false})
+  function cancelHold(){window.clearTimeout(press.current.timer)}
+  useEffect(()=>cancelHold,[])
+  function options(){
+    cancelHold()
+    if(press.current.held||viewer)return
+    press.current.held=true
+    void open(false)
+  }
   return <div className="relative">
-    <button ref={ref} type="button" onClick={()=>error?setRetry(n=>n+1):void open(true)}
+    <button ref={ref} type="button"
+      onPointerDown={e=>{
+        cancelHold()
+        press.current.held=false
+        if(admin||error||!e.isPrimary||e.button!==0||e.pointerType==='mouse')return
+        press.current.x=e.clientX
+        press.current.y=e.clientY
+        press.current.timer=window.setTimeout(options,550)
+      }}
+      onPointerMove={e=>{if(Math.hypot(e.clientX-press.current.x,e.clientY-press.current.y)>10)cancelHold()}}
+      onPointerUp={cancelHold} onPointerLeave={cancelHold} onPointerCancel={cancelHold}
+      onContextMenu={e=>{if(!admin){e.preventDefault();options()}}}
+      onKeyDown={e=>{if(!admin&&e.key==='F10'&&e.shiftKey){e.preventDefault();press.current.held=false;options()}}}
+      onClick={e=>{
+        if(press.current.held&&e.detail!==0)return
+        if(error)setRetry(n=>n+1)
+        else void open(true)
+      }}
+      aria-description={admin?undefined:'Segure para copiar ou baixar. No teclado, use Shift + F10.'}
       aria-label={(admin?'Abrir ':'Compartilhar ')+item.name}
       style={{aspectRatio:(item.width||1)+' / '+(item.height||1)}}
-      className="relative grid place-items-center w-full overflow-hidden rounded-md cursor-pointer focus-visible:ring-2 focus-visible:ring-[#F9412E]">
-      {file?<img alt="" src={file.src} className="absolute inset-0 size-full object-contain"/>:
+      className="relative grid place-items-center w-full overflow-hidden rounded-md select-none [-webkit-touch-callout:none] cursor-pointer focus-visible:ring-2 focus-visible:ring-[#F9412E]">
+      {file?<img draggable={false} alt="" src={file.src} className="pointer-events-none absolute inset-0 size-full object-contain"/>:
         error?<span className="text-xs p-2">Tentar novamente</span>:<span className="text-xs text-stone-500 animate-pulse">GIF</span>}
       {loading&&!viewer&&<span role="status" className="absolute bottom-1 rounded-lg bg-black/75 text-white text-xs px-2 py-1">Preparando…</span>}
     </button>
-    {!admin&&<button type="button" aria-label={'Opções de '+item.name} aria-haspopup="dialog" onClick={()=>void open(false)}
-      className="absolute top-0 right-0 size-11 flex justify-end items-start p-1.5 rounded-lg focus-visible:ring-2 focus-visible:ring-[#F9412E]">
-      <span className="grid place-items-center rounded-full text-white bg-black/60 size-7"><EllipsisVertical size={19}/></span>
-    </button>}
     {viewer&&<Viewer item={item} file={original} preview={file?.src} error={failure}
       close={()=>{intent.current++;setViewer(false);setLoading(false);choose(0)}}/>}
   </div>
