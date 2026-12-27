@@ -33,19 +33,19 @@ export async function confirmFactor(jwt:string,id:string,code:string){
   const challenge=await factorRequest(jwt,path+'/challenge',{})
   const session=await factorRequest(jwt,path+'/verify',{challenge_id:challenge.id,code})
   if(!session.access_token||!await verifyAdmin(session.access_token))throw Error('Sessão inválida')
-  return {jwt:String(session.access_token),expires:Date.now()+session.expires_in*1000}
+  return {refresh:String(session.refresh_token||''),jwt:String(session.access_token),expires:Date.now()+session.expires_in*1000}
 }
 export async function authenticate(email:string,password:string,code:string){
   const response=await fetch(authUrl+'/token?grant_type=password',{
     method:'POST',headers:{apikey:'sb_publishable_VrrAq99zIneXjqqmJS1grw_oNJl_CZB','Content-Type':'application/json'},
     body:JSON.stringify({email,password}),signal:AbortSignal.timeout(10000)})
   if(!response.ok) return false
-  const {user,access_token,expires_in}=await response.json()
+  const {user,access_token,expires_in,refresh_token}=await response.json()
   const roles=await sql`select user_id from colae.admin_roles where user_id=${user.id}`
   if(roles.length!==1)return false
   const factor=verified(user)
   if(factor)return code?confirmFactor(access_token,factor.id,code):'mfa' as const
-  return {jwt:access_token as string,expires:Date.now()+expires_in*1000}
+  return {refresh:String(refresh_token||''),jwt:access_token as string,expires:Date.now()+expires_in*1000}
 }
 
 type Order={id:string,product:string,email:string,active:boolean}
@@ -542,4 +542,19 @@ export async function clientAccess(id:string,edit?:{version:string;changes:Acces
     await tx`update colae.app_settings set revision=revision+1 where id='main'`
     return {status:200}
   })
+}
+
+export async function renewAdmin(refresh:string,oldJwt:string){
+  const response=await fetch(authUrl+'/token?grant_type=refresh_token',{
+    method:'POST',headers:{apikey:publicKey,'Content-Type':'application/json'},
+    body:JSON.stringify({refresh_token:refresh}),signal:AbortSignal.timeout(10000)
+  })
+  if(response.status===429||response.status>=500)throw Error('Auth temporarily unavailable')
+  if(!response.ok)return null
+  const {access_token,refresh_token}=await response.json()
+  if(!access_token||!refresh_token||!await verifyAdmin(access_token))return null
+  const claims=(jwt:string)=>JSON.parse(Buffer.from(jwt.split('.')[1],'base64url').toString())
+  const prev=claims(oldJwt),next=claims(access_token)
+  if(!prev.session_id||prev.session_id!==next.session_id||prev.sub!==next.sub)return null
+  return {jwt:access_token as string,refresh:refresh_token as string}
 }

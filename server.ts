@@ -3,7 +3,7 @@ import {loginAllowed,signInClient,endClientSession,sessionEmail,publicSummary,cu
 import {registerKiwi,simulateKiwi} from './kiwify.js';
 import {parseSale,decide} from './cakto.js';
 import {clientAccess,promoUpload,addPng,packFiles,removePng,ownedProducts,logReceipt,receipts,integration,saveIntegration,recordSale} from './store.js';
-import {setupFactor,confirmFactor,reserveStickerIds,previewOnly,verifyAdmin,signOut,syncMedia,authenticate, persist, readStore, orderState} from './store.js';
+import {renewAdmin,setupFactor,confirmFactor,reserveStickerIds,previewOnly,verifyAdmin,signOut,syncMedia,authenticate, persist, readStore, orderState} from './store.js';
 import sharp from 'sharp';
 import crypto from 'crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -537,6 +537,38 @@ async function convertSticker(buffer: Buffer, options: NonNullable<ReturnType<ty
     .toBuffer({resolveWithObject: true});
 }
 
+const idleWindow=60*60*1000
+const renewName='__Host-colae-renew'
+function adminSignature(jwt:string,payload:string){
+  return crypto.createHmac('sha256',process.env.COLAE_PASSWORD!).update('colae-idle-v1:'+jwt+':'+payload).digest('hex')
+}
+function writeSession(res:Response,valid:{jwt:string;refresh:string},until=Date.now()+idleWindow){
+  const payload=until+'.'+Buffer.from(valid.refresh).toString('base64url')
+  const options={...cookieOptions,maxAge:Math.max(1,until-Date.now())}
+  res.cookie('__Host-colae-admin',valid.jwt,options)
+  res.cookie(renewName,payload+'.'+adminSignature(valid.jwt,payload),options)
+}
+function readSession(req:Request,jwt:string){
+  const parts=cookie(req,renewName).split('.')
+  if(!jwt||parts.length!==3||!/^\d{13}$/.test(parts[0])||Number(parts[0])<=Date.now())return null
+  if(!safeTokenCompare(parts[2],adminSignature(jwt,parts[0]+'.'+parts[1])))return null
+  return {jwt,refresh:Buffer.from(parts[1],'base64url').toString(),until:Number(parts[0])}
+}
+async function checkSession(req:Request,res:Response,token:string){
+  if(!process.env.VERCEL)return await verifyAdmin(token)?{jwt:token}:null
+  const session=readSession(req,token)
+  if(!session)return null
+  const activity=req.method==='POST'&&req.path==='/admin/activity'
+  const exp=Number(JSON.parse(Buffer.from(token.split('.')[1],'base64url').toString()).exp)*1000
+  const rotate=exp<=Date.now()+(activity?300000:15000)
+  const current=rotate&&session.refresh?await renewAdmin(session.refresh,token):
+    await verifyAdmin(token)?session:null
+  if(!current||Date.now()>=session.until)return null
+  const until=activity?Date.now()+idleWindow:session.until
+  if(rotate||activity)writeSession(res,current,until)
+  return {jwt:current.jwt,until}
+}
+
 function mediaSignature(until:string,jwt:string){
   return crypto.createHmac('sha256',process.env.COLAE_PASSWORD!).update('colae-admin-media-v2:'+until+':'+jwt).digest('hex')
 }
@@ -547,7 +579,7 @@ function allowMedia(res:Response){
 }
 function mediaAllowed(req:Request){
   const match=req.headers.cookie?.match(/(?:^|; *)__Host-colae-media=([0-9]{13})[.]([a-f0-9]{64})(?:;|$)/)
-  return !!match && Number(match[1])>Date.now() && safeTokenCompare(match[2],mediaSignature(match[1],cookie(req,'__Host-colae-admin')))
+  return !!match && !!readSession(req,cookie(req,'__Host-colae-admin')) && Number(match[1])>Date.now() && safeTokenCompare(match[2],mediaSignature(match[1],cookie(req,'__Host-colae-admin')))
 }
 export async function startServer() {
   if(!process.env.VERCEL||previewOnly)committed=db=await readStore();
@@ -572,7 +604,7 @@ export async function startServer() {
     }
     const token=getBearerToken(req)
     if(token && !previewOnly){
-      try {if(await verifyAdmin(token)) res.locals.admin={jwt:token}}
+      try {res.locals.admin=await checkSession(req,res,token)}
       catch {return res.sendStatus(503)}
     }
     next()
@@ -749,11 +781,12 @@ export async function startServer() {
   app.post('/api/admin/mfa/verify',requireAdmin,async(req,res)=>{
     try{
       const valid=await confirmFactor(res.locals.admin.jwt,String(req.body.id),String(req.body.code));
-      res.cookie('__Host-colae-admin',valid.jwt,{...cookieOptions,maxAge:Math.max(1,valid.expires-Date.now())});
+      writeSession(res,valid);
       res.json({enabled:true});
     }catch{res.sendStatus(400)}
   });
-  app.get('/api/admin/me',requireAdmin,(_req,res)=>res.json({ok:true}));
+  app.get('/api/admin/me',requireAdmin,(_req,res)=>res.json({ok:true,until:res.locals.admin.until,now:Date.now()}));
+  app.post('/api/admin/activity',requireAdmin,(_req,res)=>res.json({ok:true,until:res.locals.admin.until,now:Date.now()}));
   app.use('/api',(req,res,next)=>{
     if(process.env.VERCEL&&!previewOnly&&!res.locals.admin&&!['/admin/login','/admin/logout'].includes(req.path))
       return res.status(401).json({error:'Sessão administrativa expirada. Entre novamente no painel.'});
@@ -766,7 +799,7 @@ export async function startServer() {
       const thumb=req.path.startsWith('/preview/');
       let admin=mediaAllowed(req);
       const jwt=cookie(req,'__Host-colae-admin');
-      if(!admin&&!clientToken(req)&&jwt&&await verifyAdmin(jwt)){
+      if(!admin&&!clientToken(req)&&jwt&&readSession(req,jwt)&&await verifyAdmin(jwt)){
         res.locals.admin={jwt};allowMedia(res);admin=true;
       }
       const cover=req.path.startsWith('/preview/home/');
@@ -983,15 +1016,16 @@ export async function startServer() {
       res.status(401).json({ error: 'Confira a senha e o código, se ativado.' });
       return;
     }
-    if(process.env.VERCEL)res.cookie('__Host-colae-admin',valid.jwt,{...cookieOptions,maxAge:Math.max(1,valid.expires-Date.now())});
+    if(process.env.VERCEL)writeSession(res,valid);
     res.json({ok:true,token:process.env.VERCEL?'session':valid.jwt});
   });
 
   app.post('/api/admin/logout', async (req, res) => {
     const token = getBearerToken(req);
+    res.clearCookie(renewName,cookieOptions);
     res.clearCookie('__Host-colae-admin',cookieOptions);
     res.clearCookie('__Host-colae-media',cookieOptions);
-    if (token && res.locals.admin && !(await signOut(token).catch(()=>false))) return res.sendStatus(503);
+    if (token && res.locals.admin && !(await signOut(res.locals.admin.jwt).catch(()=>false))) return res.sendStatus(503);
     res.json({ ok: true });
   });
 

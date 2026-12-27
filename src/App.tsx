@@ -1,5 +1,5 @@
 import { lazy, useEffect, useState } from 'react';
-import { api } from './api';
+import { AdminSession } from './components/AdminSession';
 const AdminPanel = lazy(()=>import('./components/AdminPanel').then(m=>({default:m.AdminPanel})));
 const ClientCatalog = lazy(()=>import('./components/ClientCatalog').then(m=>({default:m.ClientCatalog})));
 import { ClientLogin } from './components/ClientLogin';
@@ -35,19 +35,6 @@ export default function App() {
   });
 
   const [isAdminPreview, setIsAdminPreview] = useState(false);
-
-  // Validate saved admin session on load if present
-  useEffect(() => {
-    if (!adminToken) return;
-    api.verifyAdmin(adminToken).catch(() => {
-      setAdminToken(null);
-      try {
-        sessionStorage.removeItem(ADMIN_TOKEN_KEY);
-      } catch {
-        // ignore
-      }
-    });
-  }, [adminToken]);
 
   function navigateTo(nextView: AppView) {
     setView(nextView);
@@ -100,6 +87,9 @@ export default function App() {
   }
 
   function handleAdminLogout() {
+    if(typeof BroadcastChannel==='function'){
+      const c=new BroadcastChannel('colae-admin-idle');c.postMessage({logout:true});c.close()
+    }
     setAdminToken(null);
     setIsAdminPreview(false);
     try {
@@ -112,6 +102,7 @@ export default function App() {
   if (view === 'admin') {
     return (
       <>
+        {adminToken==='session'&&<AdminSession exit={handleAdminLogout}/>}
         <AdminPanel
           adminToken={adminToken}
           onAuthenticated={handleAdminAuthenticated}
@@ -130,6 +121,7 @@ export default function App() {
   if (view === 'client-catalog' && (clientEmail || (isAdminPreview && adminToken))) {
     return (
       <>
+        {isAdminPreview&&adminToken==='session'&&<AdminSession exit={()=>{handleAdminLogout();navigateTo('admin')}}/>}
         <ClientCatalog
           clientEmail={clientEmail || 'Prévia do Administrador'}
           isAdminPreview={isAdminPreview && Boolean(adminToken)}

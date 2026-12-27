@@ -20,6 +20,7 @@ async function requestJson<T>(url: string, options: RequestInit = {}): Promise<T
     return {};
   });
   if (!res.ok) {
+    if(res.status===401&&url.startsWith('/api/admin/')&&!['/api/admin/login','/api/admin/logout'].includes(url)&&new Headers(options.headers).get('Authorization')==='Bearer session')window.dispatchEvent(new Event('admin-expired'));
     if(res.status===401&&url.startsWith('/api/catalog')&&!new Headers(options.headers).has('Authorization'))window.dispatchEvent(new Event('client-expired'));
     const reasons:Record<number,string>={
       400:'O servidor recusou os dados enviados. Confira os campos e arquivos.',

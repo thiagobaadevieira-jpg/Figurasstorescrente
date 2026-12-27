@@ -183,7 +183,8 @@ export function AdminPanel({
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Sessão expirada.';
       if (message.toLowerCase().includes('sessão') || message.toLowerCase().includes('expirada')) {
-        onLogout();
+        if(token==='session')window.dispatchEvent(new Event('admin-expired'))
+        else onLogout();
       } else {
         showNotice('error', message);
       }
@@ -198,6 +199,11 @@ export function AdminPanel({
     }
   }, [adminToken, loadOverview]);
 
+  useEffect(()=>{
+    const retry=()=>{if(adminToken&&!overview)void loadOverview(adminToken)}
+    window.addEventListener('admin-resumed',retry)
+    return ()=>window.removeEventListener('admin-resumed',retry)
+  },[adminToken,overview,loadOverview])
   // Clean up object URLs on unmount
   useEffect(() => {
     return () => {
