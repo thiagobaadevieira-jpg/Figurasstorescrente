@@ -44,7 +44,7 @@ function formatDateTime(iso: string): string {
   }
 }
 
-type Panel = 'banner' | 'new' | 'kiwi' | StoreProduct
+type Panel = 'banner' | 'new' | StoreProduct
 
 export function AdminHomeProducts(props:AdminHomeProductsProps){
   const [panel,setPanel]=useState<Panel|null>(null)
@@ -53,7 +53,6 @@ export function AdminHomeProducts(props:AdminHomeProductsProps){
   return <section className="space-y-5">
     <header className="flex items-center justify-between flex-wrap gap-3">
       <h2 className="font-display text-xl font-bold text-[#4A0D2E]">Home e produtos</h2>
-      <button type="button" aria-haspopup="dialog" onClick={()=>setPanel('kiwi')} className="inline-flex items-center gap-2 rounded-xl border border-[#4A0D2E]/20 bg-white px-4 py-2.5 text-sm font-semibold text-[#4A0D2E] hover:bg-[#FFF4EF]"><Webhook size={16}/>Kiwify e logs</button>
     </header>
     <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5">
       {cards.map((card,index)=><button key={card.id} type="button" aria-haspopup="dialog" aria-label={'Configurar '+card.title}
@@ -380,7 +379,7 @@ function ProductEditor({
   const displayedBannerPreview = bannerPreview || homeBanner.imageUrl;
 
   const busy=!!busyProductId||creatingProduct||savingBanner
-  const heading=panel==='new'?'Adicionar produto':panel==='banner'?'Figurinhas':panel==='kiwi'?'Kiwify e logs':panel.title
+  const heading=panel==='new'?'Adicionar produto':panel==='banner'?'Figurinhas':panel.title
   return <dialog ref={modal} aria-label={heading} onCancel={e=>{e.preventDefault();if(!busy)dismiss()}}
     className="m-auto w-[96vw] max-w-4xl max-h-[92dvh] rounded-2xl bg-white text-[#4A0D2E] shadow-xl backdrop:bg-black/55 p-0 overflow-y-auto overscroll-contain [overflow-wrap:anywhere] [&_input]:max-w-full [&_input]:min-w-0">
     <div className="sticky top-0 z-20 bg-white border-b border-[#4A0D2E]/10 px-4 py-2">
@@ -518,10 +517,11 @@ function ProductEditor({
             {savingBanner ? 'Salvando...' : 'Salvar textos'}
           </button>
         </form>
+        <details className="group border-t border-[#4A0D2E]/10 pt-2" onToggle={e=>setOpened(e.currentTarget.open?'banner':'')}>
+          <summary className="cursor-pointer text-sm font-semibold text-[#4A0D2E] py-2">Configurar Kiwify e ver logs</summary>
+          {opened==='banner' && <CaktoPanel kiwi token={adminToken} logs={webhookLogs} />}
+        </details>
       </section>
-)}
-    {panel==='kiwi' && (
-      <CaktoPanel kiwi token={adminToken} logs={webhookLogs} />
 )}
     {panel==='new' && (
       <section className="rounded-2xl bg-white border border-[#4A0D2E]/10 p-5 sm:p-6 space-y-5">
