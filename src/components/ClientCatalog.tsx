@@ -617,7 +617,7 @@ export function ClientCatalog({
                           </span>
                         )}
                         {product.description && <CardDescription text={product.description} overlay={!!product.coverUrl} />}
-                        <CardControls unlocked={isUnlocked} label={isUnlocked ? 'Abrir produto' : 'Saiba mais'} />
+                        <CardControls unlocked={isUnlocked} label={isUnlocked ? 'Abrir produto' : 'Liberar acesso'} />
                       </span>
                     );
 
