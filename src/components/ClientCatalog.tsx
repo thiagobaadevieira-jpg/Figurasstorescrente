@@ -601,9 +601,16 @@ export function ClientCatalog({
                         {product.coverUrl ? (
                           <HomeCover key={product.coverUrl} src={product.coverUrl} alt={product.title} tiny={product.tiny} priority={index<2} />
                         ) : (
-                          <span className="absolute inset-x-[8%] top-[17%] bottom-[20%] flex flex-col justify-center gap-3 [overflow-wrap:anywhere]">
+                          <span className={`absolute inset-x-[8%] top-[17%] ${!isUnlocked && product.description ? "bottom-[36%]" : "bottom-[20%]"} flex flex-col justify-center gap-3 [overflow-wrap:anywhere]`}>
                             <span className="font-display text-[8cqw] font-bold leading-tight line-clamp-3">{product.title}</span>
-                            {product.description && <span className="text-[4cqw] text-white/90 line-clamp-3">{product.description}</span>}
+                            {isUnlocked && product.description && <span className="text-[4cqw] text-white/90 line-clamp-2 whitespace-pre-wrap">{product.description}</span>}
+                          </span>
+                        )}
+                        {!isUnlocked && product.description && (
+                          <span className="absolute inset-x-0 bottom-0 h-[47%] bg-gradient-to-t from-black/80 via-black/65 to-transparent">
+                            <span className="absolute bottom-[25cqw] sm:bottom-[23cqw] inset-x-[3%] text-[5.1cqw] sm:text-[4.4cqw] text-center leading-tight whitespace-pre-wrap [overflow-wrap:anywhere] line-clamp-2">
+                              {product.description}
+                            </span>
                           </span>
                         )}
                         <CardControls unlocked={isUnlocked} label={isUnlocked ? 'Abrir produto' : 'Comprar agora'} />
