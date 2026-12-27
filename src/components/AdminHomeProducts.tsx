@@ -1,5 +1,5 @@
 import {PackFiles,uploadPngs} from './PackFiles';
-import {CaktoPanel} from './CaktoPanel';
+
 import { useLayoutEffect, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Check,
@@ -81,7 +81,7 @@ function ProductEditor({
   homeBanner,
   products,
   categories,
-  webhookLogs,
+
   onRefresh,
   onNotice:notify,panel,dismiss
 }:AdminHomeProductsProps & {panel:Panel;dismiss:()=>void}){
@@ -103,10 +103,10 @@ function ProductEditor({
   // Home Banner form state
   const [packFiles,setPackFiles]=useState<File[]>([]);
   const [progress,setProgress]=useState('');
-  const [opened,setOpened]=useState('');
-  const [kiwiSecret,setKiwiSecret]=useState('');
-  const [kiwiProduct,setKiwiProduct]=useState('');
-  const [kiwiActive,setKiwiActive]=useState(true);
+
+
+  const [kiwiProduct,setKiwiProduct]=useState(panel==='banner'?homeBanner.kiwiId||'':'');
+
   const [bannerTitle, setBannerTitle] = useState(homeBanner.title);
   const [bannerSubtitle, setBannerSubtitle] = useState(homeBanner.subtitle);
   const [bannerCta, setBannerCta] = useState(homeBanner.ctaLabel);
@@ -202,6 +202,7 @@ function ProductEditor({
     setSavingBanner(true);
     try {
       await api.updateHomeBanner(adminToken, {
+        kiwiId:kiwiProduct.trim(),
         title: bannerTitle.trim(),
         subtitle: bannerSubtitle.trim(),
         ctaLabel: bannerCta.trim(),
@@ -262,19 +263,19 @@ function ProductEditor({
         linkedCategoryId: accessType === 'category' ? linkedCategoryId : null,
         cover: coverFile,
       });
-      let configured=true;
-      if(kiwiSecret.trim()){
-        try {
-          const response=await fetch('/api/admin/kiwify/products/'+created.id,{
-            method:'PUT',headers:{Authorization:'Bearer '+adminToken,'Content-Type':'application/json'},
-            body:JSON.stringify({token:kiwiSecret.trim(),product:kiwiProduct.trim(),active:kiwiActive})
-          });
-          configured=response.ok;
-        }catch{configured=false}
-      }
+
+
+
+
+
+
+
+
+
+
       const failure=await uploadPngs(created.id,adminToken,packFiles,setProgress);
       setPackFiles([]);
-      setKiwiSecret('');setKiwiProduct('');setKiwiActive(true);
+      setKiwiProduct('');
       setTitle('');
       setDescription('');
       setPriceLabel('');
@@ -289,7 +290,7 @@ function ProductEditor({
       await onRefresh();
       dismiss();
       if(failure)return onNotice('error','Produto criado. '+failure);
-      if(!configured)return onNotice('error','Produto criado. Confira o token e use um ID exclusivo da Kiwify no cartão do produto.');
+
       onNotice('ok', 'Produto visível na Home. Confira a Kiwify e os arquivos antes de divulgar.');
     } catch (err) {
       onNotice('error', err instanceof Error ? err.message : 'Erro ao cadastrar produto.');
@@ -304,6 +305,7 @@ function ProductEditor({
     setEditDesc(p.description);
     setEditPrice(p.priceLabel);
     setEditSalesUrl(p.salesUrl);
+    setKiwiProduct(p.kiwiId||'');
     setEditAccessType(p.accessType);
     setEditAccessUrl(p.accessUrl||'');
     setEditingPromo({cta:p.postCta||'Acessar Pack',existing:p.videoFile||''});
@@ -319,6 +321,7 @@ function ProductEditor({
         description: editDesc.trim(),
         priceLabel: editPrice.trim(),
         salesUrl: editSalesUrl.trim(),
+        kiwiId:kiwiProduct.trim(),
         accessType: editAccessType,
         accessUrl: editAccessUrl.trim(),
         ...await preparePromo(editingPromo,adminToken),
@@ -428,6 +431,7 @@ function ProductEditor({
         </label>
 
         <form onSubmit={handleSaveBanner} className="space-y-4">
+          <label className="grid gap-2 text-sm font-semibold">ID do produto na Kiwify<input className="border rounded-xl p-3 min-w-0 font-normal" value={kiwiProduct} required maxLength={200} onChange={e=>setKiwiProduct(e.target.value)}/></label>
           <div className="flex flex-wrap items-center gap-3">
             <input
               ref={bannerInputRef}
@@ -514,13 +518,13 @@ function ProductEditor({
             disabled={savingBanner}
             className="px-4 py-2 rounded-xl border border-[#4A0D2E]/18 hover:bg-[#FAF6F2] disabled:opacity-60 text-[#4A0D2E] text-xs font-semibold cursor-pointer transition-colors"
           >
-            {savingBanner ? 'Salvando...' : 'Salvar textos'}
+            {savingBanner ? 'Salvando...' : 'Salvar alterações'}
           </button>
         </form>
-        <details className="group border-t border-[#4A0D2E]/10 pt-2" onToggle={e=>setOpened(e.currentTarget.open?'banner':'')}>
-          <summary className="cursor-pointer text-sm font-semibold text-[#4A0D2E] py-2">Configurar Kiwify e ver logs</summary>
-          {opened==='banner' && <CaktoPanel kiwi token={adminToken} logs={webhookLogs} />}
-        </details>
+
+
+
+
       </section>
 )}
     {panel==='new' && (
@@ -631,19 +635,19 @@ function ProductEditor({
               </label>
             </div>
           </div>
-          <fieldset className="space-y-3 rounded-xl border border-[#4A0D2E]/10 p-4 text-sm text-[#4A0D2E]">
-            <legend className="font-bold px-2">Webhook da Kiwify</legend>
-            <p>Informe o ID do produto. Depois de salvar, copie a URL exclusiva e configure o token no cartão do pack.</p>
-            <div className="grid sm:grid-cols-2 gap-3">
-              <label className="grid gap-2">Token da Kiwify<input type="password" autoComplete="new-password" className="border rounded-xl p-3 min-w-0" value={kiwiSecret} placeholder="Opcional no cadastro" maxLength={1024} onChange={e=>setKiwiSecret(e.target.value)}/></label>
-              <label className="grid gap-2">ID do produto<input className="border rounded-xl p-3 min-w-0" value={kiwiProduct} required maxLength={200} onChange={e=>setKiwiProduct(e.target.value)}/></label>
-            </div>
-            <label className="flex gap-2"><input type="checkbox" checked={kiwiActive} onChange={e=>setKiwiActive(e.target.checked)}/> Receber eventos da Kiwify após configurar</label>
-          </fieldset>
+          <label className="grid gap-2 text-sm font-semibold">ID do produto na Kiwify<input className="border rounded-xl p-3 min-w-0 font-normal" value={kiwiProduct} required maxLength={200} onChange={e=>setKiwiProduct(e.target.value)}/></label>
+
+
+
+
+
+
+
+
           <div className="pt-1 flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-[#7A6671] inline-flex items-center gap-1.5">
               <Webhook className="w-3.5 h-3.5 text-[#F9412E]" />
-              <span>Após salvar, confira a entrega, configure o webhook exclusivo e clique em Exibir na Home.</span>
+              <span>Configure o webhook único em Configurações → Kiwify.</span>
             </p>
             <button
               type="submit"
@@ -651,7 +655,7 @@ function ProductEditor({
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#F9412E] hover:bg-[#E13220] disabled:opacity-60 text-white text-sm font-semibold cursor-pointer transition-colors"
             >
               <Plus className="w-4 h-4" />
-              <span>{creatingProduct ? (progress||'Cadastrando...') : 'Cadastrar produto e gerar webhook'}</span>
+              <span>{creatingProduct ? (progress||'Cadastrando...') : 'Cadastrar produto'}</span>
             </button>
           </div>
         </form>
@@ -714,6 +718,7 @@ function ProductEditor({
                         />
                       </div>
 
+                      <label className="grid gap-2 text-sm font-semibold">ID do produto na Kiwify<input className="border rounded-xl p-3 min-w-0 font-normal" value={kiwiProduct} required maxLength={200} onChange={e=>setKiwiProduct(e.target.value)}/></label>
                       <ShortDescription value={editDesc} onChange={setEditDesc} />
 
                       <input
@@ -756,7 +761,7 @@ function ProductEditor({
                         </div>
                       </div>
                     </div>
-                      <details className="group" open={opened===product.id} onToggle={e=>{if(e.currentTarget.open)setOpened(product.id);else setOpened(id=>id===product.id?'':id)}}><summary className="cursor-pointer text-sm font-semibold text-[#4A0D2E] py-2">Configurar Kiwify e ver logs</summary>{opened===product.id&&<CaktoPanel kiwi item={product} token={adminToken} logs={webhookLogs}/>}</details>
+
                       <PackFiles key={product.id} product={product.id} title={product.title} token={adminToken} />
                       <div>
                         {/* Unlocked Emails List */}

@@ -57,7 +57,7 @@ export async function readStore():Promise<DatabaseSchema>{
     categories:[{id:'demo',slug:'teste',name:'Teste',description:'',order:1,createdAt:'2026-01-01',updatedAt:'2026-01-01'}],stickers:[{id:'stk-demo',title:'Teste',categoryId:'demo',kind:'upload',imageUrl:'/pwa-192x192.png',copyCount:0,createdAt:'2026-01-01'}],products:[],webhookLogs:[],
     clients:[{id:'demo',email:'preview@example.invalid',authorized:true,lastAccessAt:null,accessCount:0,createdAt:new Date().toISOString()}]
   } as DatabaseSchema
-  const [row]=await sql`select revision,data as settings,
+  const [row]=await sql`select revision,data as settings,coalesce((select data->>'kiwiId' from colae.banners where id='home'),(select product from colae.read_integration('kiwify'))) as initial_id,
     (select data from colae.banners where id='home') as banner,
     (select jsonb_agg(data order by (data->>'order')::int) from colae.categories c
       where (c.id,c.data->>'name') not in (
@@ -74,6 +74,7 @@ export async function readStore():Promise<DatabaseSchema>{
     (select jsonb_agg(data order by received_at desc) from (select * from colae.webhook_events order by received_at desc limit 30) recent) as logs
     from colae.app_settings where id='main'`
   if(!row) throw Error('Configuração do Colaê ausente no Supabase')
+  if(row.banner&&!row.banner.kiwiId)row.banner.kiwiId=row.initial_id||process.env.KIWIFY_FIGURINHAS_PRODUCT_ID||'';
   revision=String(row.revision)
   return {settings:row.settings,homeBanner:row.banner,categories:row.categories??[],clients:row.clients??[],
     stickers:row.stickers??[],products:row.products??[],webhookLogs:row.logs??[]}
@@ -206,11 +207,22 @@ export async function reserveStickerIds(count:number):Promise<string[]>{
 
 import {decide, mainId, parseSale} from './cakto.js';
 
-export async function recordSale(sale: NonNullable<ReturnType<typeof parseSale>['sale']>) {
+export async function recordSale(sale: NonNullable<ReturnType<typeof parseSale>['sale']>,externalId?:string) {
   return await sql.begin(async tx => {
     // Serialize with the editor and invalidate snapshots taken before this sale.
     const [lock] = await tx`select revision from colae.app_settings where id='main' for update`;
     if (!lock) throw Error('Configuração ausente');
+    if(externalId!==undefined){
+      const matches=await tx`
+        select id from colae.products where data->>'kiwiId'=${externalId}
+        union all select 'figurinhas-kiwify' where ${externalId}=coalesce(
+          (select nullif(data->>'kiwiId','') from colae.banners where id='home'),
+          (select product from colae.read_integration('kiwify')),
+          ${process.env.KIWIFY_FIGURINHAS_PRODUCT_ID||''})`;
+      if(!matches.length)return 'unmapped';
+      if(matches.length!==1)throw Error('ID duplicado');
+      sale.productId=matches[0].id;
+    }
     const extra=sale.productId.startsWith('prod-');
     if(extra){
       const [item]=await tx`select data from colae.products where id=${sale.productId}`;
@@ -244,12 +256,8 @@ export async function recordSale(sale: NonNullable<ReturnType<typeof parseSale>[
 
 export type Provider = string;
 export async function integration(p:Provider) {
-  const [row] = await sql`select * from colae.read_integration(${p})`;
-  if(p.startsWith('prod-')){
-    const [item]=await sql`select data from colae.products where id=${p}`;
-    if(!item)return {token:'',product:'',active:false,stored:false};
-    return {token:String(row?.token??''),product:String(row?.product??item.data.kiwiId??''),stored:!!row,active:!!row?.active};
-  }
+  const [row]=await sql`select i.*, (select data->>'kiwiId' from colae.banners where id='home') as banner_id from colae.read_integration(${p}) i`;
+  if(p==='kiwify'&&row?.banner_id)row.product=row.banner_id;
   const kiwi = p==='kiwify';
   const token:string = row?.token ?? (kiwi ? process.env.KIWIFY_FIGURINHAS_TOKEN : process.env.CAKTO_FIGURINHAS_SECRET) ?? '';
   const product:string = row?.product ?? (kiwi ? process.env.KIWIFY_FIGURINHAS_PRODUCT_ID : process.env.CAKTO_FIGURINHAS_PRODUCT_ID) ?? '';
@@ -267,8 +275,8 @@ export async function logReceipt(status:number,outcome:string,scope='kiwify') {
   }
   await sql`select colae.record_kiwify_receipt(${status}::integer,${outcome})`;
 }
-export async function receipts(scope='kiwify') {
-  return sql`select slot,received_at,status,outcome from colae.kiwify_receipts where scope=${scope} order by received_at desc limit 30`;
+export async function receipts() {
+  return sql`select slot,received_at,status,outcome from colae.kiwify_receipts order by received_at desc limit 30`;
 }
 
 export async function ownedProducts(email:string) {

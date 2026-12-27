@@ -3,13 +3,13 @@ import { useEffect, useState, useRef } from 'react';
 import type { WebhookLog } from '../types';
 
 
-export function CaktoPanel({token, logs, kiwi=false, item}: {item?:{id:string;title:string};token:string; logs:WebhookLog[]; kiwi?:boolean}) {
+export function CaktoPanel({token, logs, kiwi=false, }: {token:string; logs:WebhookLog[]; kiwi?:boolean}) {
   const provider = kiwi ? 'kiwify' : 'cakto';
   const label = kiwi ? 'Kiwify' : 'Cakto';
   const dialog=useRef<HTMLDialogElement>(null);
-  const name=item?.title??'Figurinhas';
-  const logId='logs-'+(item?.id??'main');
-  const url = 'https://colae-stories.vercel.app/api/'+provider+(item?'/products/'+item.id:'/figurinhas');
+  const name=kiwi?'Todos os produtos':'Figurinhas';
+  const logId='logs-'+provider;
+  const url = 'https://colae-stories.vercel.app/api/'+provider+'/figurinhas';
   const [showLogs,setShowLogs]=useState(false);
   const [secret,setSecret]=useState('');
   const [product,setProduct]=useState('');
@@ -18,8 +18,8 @@ export function CaktoPanel({token, logs, kiwi=false, item}: {item?:{id:string;ti
   const [saved,setSaved]=useState<{configured:boolean;active:boolean;product:string}>();
   const [error,setError]=useState(false);
   const [message,setMessage]=useState('');
-  const endpoint='/api/admin/'+provider+(item?'/products/'+item.id:'');
-  const recent=logs.filter(log=>log.productId===(item?.id??'figurinhas-'+provider));
+  const endpoint='/api/admin/'+provider;
+  const recent=logs.filter(log=>kiwi?(log.productId==='figurinhas-kiwify'||log.productId?.startsWith('prod-')):log.productId==='figurinhas-cakto');
   useEffect(()=>{
     const controller=new AbortController();
     fetch(endpoint,{headers:{Authorization:'Bearer '+token},signal:controller.signal})
@@ -36,7 +36,7 @@ export function CaktoPanel({token, logs, kiwi=false, item}: {item?:{id:string;ti
       const r=await fetch(endpoint+(test?'/simulate':''),{
         method:test?'POST':'PUT',
         headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-        body:test?undefined:JSON.stringify({token:secret.trim(),product:product.trim(),active})
+        body:test?undefined:JSON.stringify({token:secret.trim(),product:kiwi?undefined:product.trim(),active})
       });
       if(!r.ok || !(await r.json()).ok) throw Error();
       if(test) setMessage('Simulação interna aprovada. Para validar o envio real, teste também na '+label+'. Nenhum cliente foi alterado.');
@@ -49,9 +49,9 @@ export function CaktoPanel({token, logs, kiwi=false, item}: {item?:{id:string;ti
   }
   const status=error?'Configuração indisponível':!saved?'Consultando…':saved.active?'Ativo':'Inativo';
   return <section className="rounded-2xl bg-white border border-[#4A0D2E]/10 p-5 sm:p-6 space-y-4 text-sm text-[#4A0D2E]">
-    <h2 className="font-display font-bold text-lg">Webhook de {name} — {label}</h2>
+    <h2 className="font-display font-bold text-lg">{kiwi?'Integração Kiwify':'Webhook de Figurinhas — Cakto'}</h2>
     <p className="font-semibold">{status}</p>
-    <p>Na {label}, selecione apenas {name} e marque compra aprovada, reembolso e chargeback.</p>
+    <p>{kiwi?'Na Kiwify, selecione “Todos os produtos” e marque compra aprovada, reembolso e chargeback. Informe cada ID em Home & Produtos. Produtos sem cadastro serão ignorados.':'Na Cakto, selecione Figurinhas e marque compra aprovada, reembolso e chargeback.'}</p>
     <div className="flex flex-wrap gap-2">
       <input aria-label="URL de produção" readOnly value={url} onFocus={e=>e.target.select()}
         className="flex-1 min-w-0 w-full rounded-xl border p-3"/>
@@ -60,16 +60,16 @@ export function CaktoPanel({token, logs, kiwi=false, item}: {item?:{id:string;ti
     </div>
     {saved && <form autoComplete="off" onSubmit={e=>{e.preventDefault();void run(false)}}>
       <fieldset disabled={busy} className="space-y-4 disabled:opacity-60">
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 ">
           <label className="grid gap-2">{kiwi?'Token da Kiwify':'Chave secreta da Cakto'}
             <input className="min-w-0 rounded-xl border p-3" type="password" autoComplete="new-password"
               maxLength={1024} required={!saved.configured} value={secret} onChange={e=>setSecret(e.target.value)}
               placeholder={saved.configured?'Salvo · deixe vazio para manter':'Cole a chave do webhook'}/>
           </label>
-          <label className="grid gap-2">ID do produto{!kiwi && ' (opcional)'}
+          {!kiwi && <label className="grid gap-2">ID do produto{!kiwi && ' (opcional)'}
             <input className="min-w-0 rounded-xl border p-3" required={kiwi} maxLength={200}
               value={product} onChange={e=>setProduct(e.target.value)} placeholder="Cole o ID do produto"/>
-          </label>
+          </label>}
         </div>
         <label className="flex items-center gap-2"><input type="checkbox" checked={active}
           onChange={e=>setActive(e.target.checked)}/>Receber eventos da {label}</label>
@@ -95,7 +95,7 @@ export function CaktoPanel({token, logs, kiwi=false, item}: {item?:{id:string;ti
     {showLogs && kiwi && <KiwiReceipts token={token} endpoint={endpoint} />}
     <h3 className="font-bold">Eventos recentes de {name}</h3>
     {!recent.length && <p>Nenhum evento de {name} entre os últimos 30 recebidos.</p>}
-    {showLogs && recent.map(log=><p className="break-words" key={log.id}>{new Date(log.createdAt).toLocaleString('pt-BR')} · {log.sourceEvent} · {log.email}</p>)}
+    {showLogs && recent.map(log=><p className="break-words" key={log.id}>{new Date(log.createdAt).toLocaleString('pt-BR')} · {log.productTitle} · {log.sourceEvent} · {log.email}</p>)}
     </div>
     </dialog>
   </section>;

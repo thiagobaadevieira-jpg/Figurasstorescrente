@@ -47,6 +47,7 @@ export interface AppSettings {
 }
 
 export interface HomeBanner {
+  kiwiId?:string;
   coverInfo?:string;
   tiny?: string;
   imageUrl: string | null;
@@ -56,6 +57,7 @@ export interface HomeBanner {
 }
 
 export interface StoreProduct {
+  kiwiId?:string;
   coverInfo?:string;
   id: string;
   title: string;

@@ -11,8 +11,8 @@ const names = new Map([
   ['subscription_canceled','Assinatura cancelada']
 ]);
 
-export function parseKiwi(raw: Buffer, signature: unknown, token: string, product: string) {
-  if (!token || !product) return {status:503};
+export function parseKiwi(raw: Buffer, signature: unknown, token: string, product: string | null) {
+  if (!token || product==='') return {status:503};
   if (!Buffer.isBuffer(raw) || typeof signature !== 'string' || !/^[a-f0-9]{40}$/i.test(signature))
     return {status:401};
   const expected = createHmac('sha1', token).update(raw).digest();
@@ -22,7 +22,7 @@ export function parseKiwi(raw: Buffer, signature: unknown, token: string, produc
   const event = body?.webhook_event_type;
   const label = names.get(event) ?? 'Evento não identificado';
   const received = body?.Product?.product_id;
-  if (received !== product) return {status:403,label,missing:!received};
+  if (typeof received!=='string'||!received.trim()||received.length>200||(product!==null && received !== product)) return {status:403,label,missing:!received};
   const grant = event === 'order_approved';
   if (!grant && !['order_refunded','chargeback','order_chargeback'].includes(event)) return {status:204,label};
   if (grant && body.order_status !== 'paid') return {status:422,label};
@@ -30,7 +30,7 @@ export function parseKiwi(raw: Buffer, signature: unknown, token: string, produc
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 ||
       typeof body.order_id !== 'string' || !body.order_id.trim() || body.order_id.length > 150)
     return {status:422,label};
-  return {status:200, sale:{
+  return {status:200, received, sale:{
     id:'whl-'+randomUUID(), productId:kiwiId, productTitle:'Figurinhas para Stories · Kiwify',
     orderId:'kiwify:'+body.order_id.trim(), email, action:grant?'grant':'revoke',
     sourceEvent:String(event), createdAt:new Date().toISOString()
@@ -44,12 +44,11 @@ export function simulateKiwi(token='demo',product='demo') {
 }
 
 export function registerKiwi(app:express.Express, config:(scope:string)=>Promise<{token:string,product:string,active:boolean}|null>,
-  save:(sale:ReturnType<typeof simulateKiwi>)=>Promise<void|string>,
-  log:(status:number,outcome:string,scope:string)=>Promise<void>, products=false) {
+  save:(sale:ReturnType<typeof simulateKiwi>,externalId:string)=>Promise<void|string>,
+  log:(status:number,outcome:string,scope:string)=>Promise<void>) {
   const raw=express.raw({type:'application/json',limit:'256kb',inflate:false});
-  app.post(products?'/api/kiwify/products/:id':'/api/kiwify/figurinhas',(req,res)=>{
-    const scope=products?String((req.params as any).id):'kiwify';
-    if(products&&!/^prod-[a-f0-9]{8}$/.test(scope))return res.sendStatus(404);
+  app.post('/api/kiwify/figurinhas',(req,res)=>{
+    const scope='kiwify';
     res.setHeader('Cache-Control','no-store');
     async function finish(status:number, outcome:string) {
       try { await log(status,outcome,scope); }
@@ -62,7 +61,7 @@ export function registerKiwi(app:express.Express, config:(scope:string)=>Promise
       if(!Buffer.isBuffer(req.body)) return finish(415,'Esperado conteúdo JSON');
       const settings=await config(scope).catch(()=>null);
       if(!settings?.active) return finish(503,'Integração inativa ou configuração indisponível');
-      const result=parseKiwi(req.body,req.query.signature,settings.token,settings.product);
+      const result=parseKiwi(req.body,req.query.signature,settings.token,null);
       if(!result.sale) {
         const reasons:Record<number,string>={
           204:'Recebido sem alterar o acesso',
@@ -75,8 +74,9 @@ export function registerKiwi(app:express.Express, config:(scope:string)=>Promise
         return finish(result.status,(result.label ? result.label+' · ' : '')+(reasons[result.status]??'Evento recusado'));
       }
       try {
-        const outcome=await save(products?{...result.sale,productId:scope}:result.sale);
-        return finish(200,(names.get(result.sale.sourceEvent)??'Evento')+' · '+(outcome==='ignored'?'Evento repetido ou fora de ordem':'Evento processado'));
+        const outcome=await save(result.sale,result.received);
+        if(outcome==='unmapped')return finish(200,'Produto não cadastrado · ignorado');
+        return finish(200,result.sale.productTitle.slice(0,50)+' · '+(names.get(result.sale.sourceEvent)??'Evento')+' · '+(outcome==='ignored'?'Evento repetido ou fora de ordem':'Evento processado'));
       } catch { return finish(503,'Falha ao registrar a compra'); }
     });
   });

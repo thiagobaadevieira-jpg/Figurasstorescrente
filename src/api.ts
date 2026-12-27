@@ -266,6 +266,7 @@ export const api = {
   updateHomeBanner(
     token: string,
     payload: {
+      kiwiId?:string;
       title?: string;
       subtitle?: string;
       ctaLabel?: string;
@@ -274,6 +275,7 @@ export const api = {
     },
   ): Promise<{ ok: boolean; homeBanner: HomeBanner }> {
     const form = new FormData();
+    if(payload.kiwiId!==undefined)form.append('kiwiId',payload.kiwiId);
     if (payload.title !== undefined) form.append('title', payload.title);
     if (payload.subtitle !== undefined) form.append('subtitle', payload.subtitle);
     if (payload.ctaLabel !== undefined) form.append('ctaLabel', payload.ctaLabel);
@@ -325,6 +327,7 @@ export const api = {
     token: string,
     id: string,
     payload: {
+      kiwiId?:string;
       title?: string;
       description?: string;
       priceLabel?: string;
@@ -340,6 +343,7 @@ export const api = {
     },
   ): Promise<StoreProduct> {
     const form = new FormData();
+    if(payload.kiwiId!==undefined)form.append('kiwiId',payload.kiwiId);
     if (payload.title !== undefined) form.append('title', payload.title);
     if (payload.description !== undefined) form.append('description', payload.description);
     if (payload.priceLabel !== undefined) form.append('priceLabel', payload.priceLabel);

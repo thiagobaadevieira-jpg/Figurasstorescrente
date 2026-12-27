@@ -59,6 +59,7 @@ interface ClientRecord {
 }
 
 interface HomeBannerRecord {
+  kiwiId?:string;
   coverInfo?:string;
   imageUrl: string | null;
   filename?: string | null;
@@ -535,8 +536,8 @@ export async function startServer() {
   const app = express();
   const live = () => !previewOnly && process.env.VERCEL_ENV === 'production';
   registerKiwi(app,async()=>live()?integration('kiwify'):null,recordSale,async(status,outcome)=>{if(live())await logReceipt(status,outcome)});
-  registerKiwi(app,async scope=>live()?integration(scope):null,recordSale,
-    async(status,outcome,scope)=>{if(live())await logReceipt(status,outcome,scope)},true);
+
+
   app.disable('x-powered-by');
   app.use(express.json({limit:'2mb'}));
 
@@ -598,21 +599,15 @@ export async function startServer() {
       }catch{res.sendStatus(503)}
     });
   }
-  app.get(['/api/admin/kiwify/receipts','/api/admin/kiwify/products/:id/receipts'],requireAdmin,async(_req,res)=>{
-    const scope=(_req.params as any).id??'kiwify';
+  app.get('/api/admin/kiwify/receipts',requireAdmin,async(_req,res)=>{
+
     if(!live())return res.sendStatus(403);
-    try {res.json(await receipts(scope));} catch {res.sendStatus(503);}
+    try {res.json(await receipts());} catch {res.sendStatus(503);}
   });
-  for (const route of ['kiwify','cakto','kiwify/products/:id']) {
+  for (const route of ['kiwify','cakto']) {
     const path = '/api/admin/'+route;
-    app.use(path,(req,res,next)=>{
-      const scope=route.includes(':id')?(req.params as any).id:route;
-      if(route.includes(':id')&&!/^prod-[a-f0-9]{8}$/.test(scope))return res.sendStatus(404);
-      res.locals.scope=scope;
-      next();
-    });
     app.get(path,requireAdmin,async (_req,res)=>{
-      const provider:string=res.locals.scope;
+      const provider=route;
       if (!live()) return res.sendStatus(403);
       try {
         const {token,product,active}=await integration(provider);
@@ -620,21 +615,21 @@ export async function startServer() {
       } catch { res.sendStatus(503); }
     });
     app.put(path,requireAdmin,async (req,res)=>{
-      const provider:string=res.locals.scope;
+      const provider=route;
       if (!live()) return res.sendStatus(403);
-      const {token,product,active}=req.body??{};
+      const {token,product='',active}=req.body??{};
       if (typeof token!=='string'||typeof product!=='string'||typeof active!=='boolean'||
-          token.length>1024||product.length>200||(provider!=='cakto'&&!product.trim()))
+          token.length>1024||product.length>200)
         return res.sendStatus(400);
       try {
         const current=await integration(provider);
         if (!current.token&&!token.trim()) return res.sendStatus(400);
-        await saveIntegration(provider,token.trim()||(current.stored?'':current.token),product.trim(),active);
+        await saveIntegration(provider,token.trim()||(current.stored?'':current.token),provider==='kiwify'?current.product:product.trim(),active);
         res.json({ok:true});
       } catch { res.sendStatus(503); }
     });
     app.post(path+'/simulate',requireAdmin,async (_req,res)=>{
-      const provider:string=res.locals.scope;
+      const provider=route;
       if (!live()) return res.sendStatus(403);
       try {
         const config=await integration(provider);
@@ -980,6 +975,7 @@ export async function startServer() {
       clients: db.clients,
       settings: db.settings,
       homeBanner: {
+        kiwiId: db.homeBanner.kiwiId,
         imageUrl: db.homeBanner.imageUrl,
         coverInfo: db.homeBanner.coverInfo,
         title: db.homeBanner.title,
@@ -1334,6 +1330,10 @@ export async function startServer() {
   });
 
   // Admin: Home Banner (fixed first banner for Figurinhas)
+  function validKiwiId(id:string,exclude?:string){
+    return !!id && id.length<=200 && (exclude==='banner'||id!==db.homeBanner.kiwiId)
+      && !db.products.some(p=>p.id!==exclude&&p.kiwiId===id);
+  }
   app.patch('/api/admin/home-banner', requireAdmin, (req, res) => {
     receiveHomeCover('image')(req, res, (err: unknown) => {
       if (err) {
@@ -1342,6 +1342,11 @@ export async function startServer() {
         return;
       }
 
+      if(typeof req.body?.kiwiId==='string'){
+        const id=req.body.kiwiId.trim();
+        if(!validKiwiId(id,'banner'))return res.status(400).json({error:'Informe um ID da Kiwify exclusivo para Figurinhas.'});
+        db.homeBanner.kiwiId=id;
+      }
       if (typeof req.body?.title === 'string') {
         const title = req.body.title.trim().slice(0, 80);
         if (title) db.homeBanner.title = title;
@@ -1419,7 +1424,7 @@ export async function startServer() {
       }
 
       const kiwiId=String(req.body?.kiwiId??'').trim();
-      if(!rawAccessUrl&&(!kiwiId||kiwiId.length>200))return res.status(400).json({error:'Informe o ID do produto na Kiwify.'});
+      if(!validKiwiId(kiwiId))return res.status(400).json({error:'Informe um ID da Kiwify exclusivo para este produto.'});
       let accessUrl = '';
       if (accessType === 'link') {
         if (rawAccessUrl) {
@@ -1507,6 +1512,11 @@ export async function startServer() {
       }
       if (typeof req.body?.priceLabel === 'string') {
         product.priceLabel = req.body.priceLabel.trim().slice(0, 30);
+      }
+      if(typeof req.body?.kiwiId==='string'){
+        const id=req.body.kiwiId.trim();
+        if(!validKiwiId(id,product.id))return res.status(400).json({error:'Informe um ID da Kiwify exclusivo para este produto.'});
+        product.kiwiId=id;
       }
       if(typeof req.body?.postCta==='string')product.postCta=req.body.postCta.trim().slice(0,32);
       if(typeof req.body?.videoFile==='string')product.videoFile=promoName(req.body.videoFile);

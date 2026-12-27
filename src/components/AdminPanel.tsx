@@ -1,3 +1,4 @@
+import {CaktoPanel} from './CaktoPanel';
 import {AdminMfa} from './AdminMfa';
 import {uploadBatches} from '../utils/uploadBatches';
 import { defaultGridDarkness, gridTone } from '../utils/gridTone';
@@ -1512,7 +1513,8 @@ export function AdminPanel({
               </div>
             </div>
           ) : (
-            /* SECTION 5: SETTINGS */
+            <div className="space-y-6">
+            <CaktoPanel kiwi token={adminToken} logs={overview.webhookLogs}/>
             <form
               onSubmit={handleSaveSettings}
               className="max-w-xl rounded-2xl bg-white border border-[#4A0D2E]/10 p-6 space-y-5"
@@ -1552,6 +1554,7 @@ export function AdminPanel({
                 {savingSettings ? 'Salvando...' : 'Salvar configurações'}
               </button>
             </form>
+            </div>
           )}
         </main>
       </div>
