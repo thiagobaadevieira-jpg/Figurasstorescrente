@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,useLayoutEffect,useMemo} from 'react'
-import {ArrowLeft,Copy,Download,Share2,Trash2,Upload,X} from 'lucide-react'
+import {ArrowLeft,EllipsisVertical,Copy,Download,Share2,Trash2,Upload,X} from 'lucide-react'
 
 type Item={id:number;name:string;width:number;height:number}
 function layout(items:Item[],space:number,admin:boolean){
@@ -41,27 +41,132 @@ function useBlob(url:string,token?:string){
   return {file,error}
 }
 
-function Tile({item,token,open}:{item:Item;token?:string;open:()=>void}){
+type Original={blob:Blob;src:string}
+let warming=0
+const waiting=new Set<()=>void>()
+function drain(){
+  while(warming<2 && waiting.size){
+    const run=waiting.values().next().value!
+    waiting.delete(run)
+    run()
+  }
+}
+
+function Tile({item,token,admin,active,choose}:{item:Item;token?:string;admin?:boolean;active:boolean;choose:(id:number)=>void}){
   const ref=useRef<HTMLButtonElement>(null)
   const [visible,setVisible]=useState(false)
   const [retry,setRetry]=useState(0)
+  const [viewer,setViewer]=useState(false)
+  const [loading,setLoading]=useState(false)
+  const [original,setOriginal]=useState<Original>()
+  const [failure,setFailure]=useState('')
+  const source=useRef<Original|undefined>(undefined)
+  const task=useRef<Promise<Original>|undefined>(undefined)
+  const controller=useRef<AbortController|undefined>(undefined)
+  const intent=useRef(0)
+  const {file,error}=useBlob(visible||viewer?'/api/gifs/'+item.id+'/preview?try='+retry:'',token)
+
+  function clear(){
+    controller.current?.abort()
+    task.current=undefined
+    if(source.current)URL.revokeObjectURL(source.current.src)
+    source.current=undefined
+    setOriginal(undefined)
+  }
+  function load(){
+    if(task.current)return task.current
+    const ctrl=new AbortController()
+    controller.current=ctrl
+    task.current=request('/api/gifs/'+item.id+'/original',token,{signal:ctrl.signal})
+      .then(r=>r.blob()).then(blob=>{
+        if(ctrl.signal.aborted)throw new DOMException('Cancelado','AbortError')
+        const data={blob,src:URL.createObjectURL(blob)}
+        source.current=data
+        setOriginal(data)
+        return data
+      }).catch(e=>{
+        if(controller.current===ctrl)task.current=undefined
+        throw e
+      })
+    return task.current
+  }
   useEffect(()=>{
+    const el=ref.current!
     const watch=new IntersectionObserver(([entry])=>setVisible(entry.isIntersecting),{rootMargin:'180px'})
-    watch.observe(ref.current!)
-    return ()=>watch.disconnect()
-  },[])
-  const {file,error}=useBlob(visible?'/api/gifs/'+item.id+'/preview?try='+retry:'',token)
-  return <button ref={ref} type="button" onClick={()=>error?setRetry(n=>n+1):open()} aria-label={'Abrir '+item.name}
-    style={{aspectRatio:(item.width||1)+' / '+(item.height||1)}}
-    className="relative grid place-items-center w-full overflow-hidden rounded-md cursor-pointer focus-visible:ring-2 focus-visible:ring-[#F9412E]">
-    {file?<img alt="" src={file.src} className="absolute inset-0 size-full object-contain"/>:
-      error?<span className="text-xs p-2">Tentar novamente</span>:<span className="text-xs text-stone-500 animate-pulse">GIF</span>}
-  </button>
+    watch.observe(el)
+    return ()=>{watch.disconnect();intent.current++;clear()}
+  },[token,item.id])
+  useEffect(()=>{
+    if(!visible&&!viewer&&!loading)clear()
+  },[visible,viewer,loading])
+  useEffect(()=>{
+    const connection=(navigator as Navigator & {connection?:{saveData?:boolean}}).connection
+    if(!file||admin||!navigator.share||!navigator.canShare||connection?.saveData)return
+    let timer=0
+    const start=()=>{
+      if(document.hidden||task.current)return
+      warming++
+      load().catch(()=>{}).finally(()=>{warming--;drain()})
+    }
+    const stop=()=>{clearTimeout(timer);waiting.delete(start)}
+    const observer=new IntersectionObserver(([entry])=>{
+      stop()
+      if(entry.isIntersecting)timer=window.setTimeout(()=>{waiting.add(start);drain()},450)
+    })
+    observer.observe(ref.current!)
+    return ()=>{stop();observer.disconnect()}
+  },[file,admin,token])
+  useEffect(()=>{
+    if(!active){
+      intent.current++
+      setLoading(false)
+      setViewer(false)
+    }
+  },[active])
+  async function open(direct:boolean){
+    choose(item.id)
+    const seq=++intent.current
+    setFailure('')
+    const sharing=direct&&!admin&&!!navigator.share&&!!navigator.canShare
+    if(!sharing)setViewer(true)
+    const pending=!source.current
+    if(pending)setLoading(true)
+    try{
+      const data=source.current||await load()
+      if(seq!==intent.current||!sharing)return
+      const payload={files:[new File([data.blob],item.name,{type:'image/gif'})]}
+      if(!navigator.canShare(payload)||document.hidden||
+        (pending&&navigator.userActivation&&!navigator.userActivation.isActive)){
+        setViewer(true)
+        return
+      }
+      await navigator.share(payload)
+    }catch(e){
+      if(seq!==intent.current||(e as Error).name==='AbortError')return
+      if(!source.current)setFailure(reason(e))
+      setViewer(true)
+    }finally{if(seq===intent.current)setLoading(false)}
+  }
+  return <div className="relative">
+    <button ref={ref} type="button" onClick={()=>error?setRetry(n=>n+1):void open(true)}
+      aria-label={(admin?'Abrir ':'Compartilhar ')+item.name}
+      style={{aspectRatio:(item.width||1)+' / '+(item.height||1)}}
+      className="relative grid place-items-center w-full overflow-hidden rounded-md cursor-pointer focus-visible:ring-2 focus-visible:ring-[#F9412E]">
+      {file?<img alt="" src={file.src} className="absolute inset-0 size-full object-contain"/>:
+        error?<span className="text-xs p-2">Tentar novamente</span>:<span className="text-xs text-stone-500 animate-pulse">GIF</span>}
+      {loading&&!viewer&&<span role="status" className="absolute bottom-1 rounded-lg bg-black/75 text-white text-xs px-2 py-1">Preparando…</span>}
+    </button>
+    {!admin&&<button type="button" aria-label={'Opções de '+item.name} aria-haspopup="dialog" onClick={()=>void open(false)}
+      className="absolute top-0 right-0 size-11 flex justify-end items-start p-1.5 rounded-lg focus-visible:ring-2 focus-visible:ring-[#F9412E]">
+      <span className="grid place-items-center rounded-full text-white bg-black/60 size-7"><EllipsisVertical size={19}/></span>
+    </button>}
+    {viewer&&<Viewer item={item} file={original} preview={file?.src} error={failure}
+      close={()=>{intent.current++;setViewer(false);setLoading(false);choose(0)}}/>}
+  </div>
 }
 
-function Viewer({item,token,close}:{item:Item;token?:string;close:()=>void}){
+function Viewer({item,file,preview,error,close}:{item:Item;file?:Original;preview?:string;error:string;close:()=>void}){
   const ref=useRef<HTMLDialogElement>(null)
-  const {file,error}=useBlob('/api/gifs/'+item.id+'/original',token)
   const [message,setMessage]=useState('')
   useEffect(()=>{
     const el=ref.current!
@@ -93,7 +198,8 @@ function Viewer({item,token,close}:{item:Item;token?:string;close:()=>void}){
         <button aria-label="Fechar" onClick={close} className="size-10 shrink-0 grid place-items-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E]"><X size={20}/></button>
       </header>
       <div className="grid place-items-center rounded-xl bg-[#F2EDEB] min-h-36">
-        {file?<img alt={item.name} src={file.src} className="w-full object-contain max-h-[48dvh]"/>:<p>{error||'Carregando GIF…'}</p>}
+        {(file||preview)&&<img alt={item.name} src={file?.src||preview} className="w-full object-contain max-h-[48dvh]"/>}
+        {!file&&<p role="status" className="p-2 text-sm">{error||'Preparando GIF…'}</p>}
       </div>
       {file&&<div className="grid grid-cols-2 gap-2 text-sm font-semibold">
         <button onClick={copy} className="flex justify-center gap-2 py-3 border rounded-xl"><Copy size={17}/>Copiar GIF</button>
@@ -146,7 +252,7 @@ export function GifGallery({admin,token,back}:Props){
 
 function Grid({admin,token}:Props){
   const [items,setItems]=useState<Item[]>([])
-  const [selected,select]=useState<Item>()
+  const [selected,select]=useState(0)
   const [before,setBefore]=useState(0)
   const [next,setNext]=useState<number|null>(null)
   const [busy,setBusy]=useState(true)
@@ -194,7 +300,7 @@ function Grid({admin,token}:Props){
     {deleteError&&<p role="alert">{deleteError}</p>}
     <div ref={gallery} className="relative w-full" style={{height:grid.height}}>
       {space>0&&items.map((item,index)=><div key={item.id} className="absolute" style={grid.positions[index]}>
-        <Tile item={item} token={token} open={()=>select(item)}/>
+        <Tile item={item} token={token} admin={admin} active={selected===item.id} choose={select}/>
         {admin&&<div className="flex items-center justify-between gap-1 h-[40px]"><span className="truncate text-xs">{item.name}</span>
           <button type="button" aria-label={'Excluir '+item.name} disabled={!!deleting} onClick={()=>remove(item)} className="size-10 grid shrink-0 place-items-center text-red-700"><Trash2 size={16}/></button></div>}
       </div>)}
@@ -203,6 +309,6 @@ function Grid({admin,token}:Props){
       {busy?'Carregando GIFs…':error?<p>{error} <button className="underline" onClick={()=>setRetry(n=>n+1)}>Tentar novamente</button></p>:
         next?<button onClick={()=>setBefore(next)}>Carregar mais</button>:!items.length?'Ainda não há GIFs nesta galeria.':null}
     </div>
-    {selected&&<Viewer item={selected} close={()=>select(undefined)} token={token}/>}
+
   </>
 }
