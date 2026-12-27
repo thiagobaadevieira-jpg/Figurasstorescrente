@@ -96,7 +96,7 @@ export function AdminPanel({
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
 
-  const [section, setSection] = useState<AdminSection>('upload');
+  const [section, setSection] = useState<AdminSection>('products');
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
