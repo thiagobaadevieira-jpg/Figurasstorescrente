@@ -610,6 +610,7 @@ export function ClientCatalog({
               </button>
                   {products.map((product,index) => {
                     const isUnlocked = product.unlocked;
+                    const price = isUnlocked ? '' : offerPrice(product.priceLabel);
                     const safeSalesHref = getSafeHref(product.salesUrl);
                     const safeAccessHref = getSafeHref(product.accessUrl);
 
@@ -623,7 +624,7 @@ export function ClientCatalog({
                           </span>
                         )}
                         {product.description && <CardDescription text={product.description} overlay={!!product.coverUrl} />}
-                        <CardControls unlocked={isUnlocked} label={isUnlocked ? (product.postCta || 'Acessar Pack') : 'Liberar acesso'} />
+                        <CardControls price={price} unlocked={isUnlocked} label={isUnlocked ? (product.postCta || 'Acessar Pack') : 'Liberar acesso'} />
                       </span>
                     );
 
@@ -652,7 +653,7 @@ export function ClientCatalog({
                         token={adminToken||undefined} styleClass={cardClasses}>{cardInner}</PackButton>
                     );
                     if(!isUnlocked && safeSalesHref && product.videoFile && /^[a-f0-9-]{36}\.mp4$/.test(product.videoFile)){
-                      return <PromoCard key={product.id} file={product.videoFile} title={product.title} checkout={safeSalesHref} classes={cardClasses}>{cardInner}</PromoCard>
+                      return <PromoCard price={price} key={product.id} file={product.videoFile} title={product.title} checkout={safeSalesHref} classes={cardClasses}>{cardInner}</PromoCard>
                     }
                     const targetHref = isUnlocked ? safeAccessHref || safeSalesHref : safeSalesHref;
                     if (targetHref) {
@@ -1229,15 +1230,22 @@ function UploadPreview({sticker, thumbnail}: {sticker: Sticker; thumbnail: HTMLI
   );
 }
 
-function CardControls({unlocked, label}: {unlocked: boolean; label: string}) {
+function offerPrice(raw?:string){
+  const value=(raw||'').trim().replace(/^R\$\s*/i,'').trim()
+  if(!value)return ''
+  const amount=Number(value.includes(',')?value.replace(/\./g,'').replace(',','.'):value)
+  return ' • '+(Number.isFinite(amount)?'R$ '+amount.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}):value)
+}
+
+function CardControls({unlocked, label, price=''}: {price?:string; unlocked: boolean; label: string}) {
   return (
     <span className="absolute inset-0 flex flex-col items-center justify-between pt-[4cqw] pb-[5.5cqw] text-white">
       <span className={`inline-flex h-[11cqw] w-[82%] sm:h-[9cqw] sm:w-[60%] items-center justify-center gap-[1.6cqw] rounded-full border sm:border-2 text-[5cqw] sm:text-[3.8cqw] leading-tight font-bold uppercase backdrop-blur-md ${unlocked ? 'bg-emerald-950/80 border-emerald-400' : 'bg-[#48182D]/85 border-[#F97560]'}`}>
         {unlocked ? <Unlock className="size-[5cqw] text-emerald-300" /> : <Lock className="size-[5cqw] text-[#FF8871]" />}
         {unlocked ? 'Acesso liberado' : 'Acesso bloqueado'}
       </span>
-      <span className={`inline-flex w-[91%] h-[16cqw] sm:w-[78%] sm:h-[13.5cqw] items-center justify-center gap-[3cqw] rounded-[3.5cqw] px-[3cqw] text-[6.3cqw] sm:text-[5.4cqw] leading-snug font-display font-bold transition-colors  ${unlocked ? 'bg-emerald-700 text-white group-hover:bg-emerald-800 group-focus-visible:bg-emerald-800' : 'bg-[#F9412E] group-hover:bg-[#E13220] group-focus-visible:bg-[#E13220]'}`}>
-        <span className="truncate">{label}</span>
+      <span className={`inline-flex h-[16cqw] sm:h-[13.5cqw] items-center justify-center rounded-[3.5cqw] ${price ? 'w-[91%] gap-[1.6cqw] px-[1cqw] text-[5cqw]' : 'w-[91%] sm:w-[78%] gap-[3cqw] px-[3cqw] text-[6.3cqw] sm:text-[5.4cqw]'} leading-snug font-display font-bold transition-colors  ${unlocked ? 'bg-emerald-700 text-white group-hover:bg-emerald-800 group-focus-visible:bg-emerald-800' : 'bg-[#F9412E] group-hover:bg-[#E13220] group-focus-visible:bg-[#E13220]'}`}>
+        <span className="truncate">{label}{price}</span>
         <ArrowRight className="size-[6cqw] shrink-0 transition-transform group-hover:translate-x-0.5 group-focus-visible:translate-x-0.5" />
       </span>
     </span>
@@ -1318,7 +1326,7 @@ function MiniSticker({sticker}:{sticker:Sticker}){
     decoding="async" onError={()=>setFailed(true)} className="w-full h-full object-contain"/>;
 }
 
-function PromoCard({file,title,checkout,classes,children}:{file:string;title:string;checkout:string;classes:string;children:React.ReactNode}){
+function PromoCard({price,file,title,checkout,classes,children}:{price:string;file:string;title:string;checkout:string;classes:string;children:React.ReactNode}){
   const dialog=useRef<HTMLDialogElement>(null)
   const [open,setOpen]=useState(false)
   const [failed,setFailed]=useState(false)
@@ -1352,7 +1360,7 @@ function PromoCard({file,title,checkout,classes,children}:{file:string;title:str
         {paused && <span className="absolute inset-0 grid place-items-center text-white font-bold drop-shadow-lg">Toque para reproduzir</span>}
         </button>)}
       <a href={checkout} target="_blank" rel="noopener noreferrer" onClick={()=>dialog.current?.close()}
-        className="flex items-center justify-center gap-2 m-3 p-3 rounded-xl bg-[#F9412E] hover:bg-[#E13220] font-bold">Comprar agora <ArrowRight size={18}/></a>
+        className="flex items-center justify-center gap-2 m-3 p-3 rounded-xl bg-[#F9412E] hover:bg-[#E13220] font-bold text-center">Comprar agora{price} <ArrowRight size={18}/></a>
     </dialog>
   </>
 }
