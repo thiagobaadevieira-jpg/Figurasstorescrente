@@ -1258,19 +1258,23 @@ function HomeCover({src,alt,tiny,priority,contain=false}:{
   const [loaded,setLoaded]=useState(false);
   const [fallback,setFallback]=useState(0);
   const file=src.match(/^\/uploads\/((?:prod|banner)-[a-f0-9]{8}-[a-f0-9]\.(?:png|jpe?g|webp|avif))$/i)?.[1];
-  const art=file && !fallback ? '/preview/art-v2/' : '';
+  const [width,setWidth]=useState(()=>window.matchMedia('(max-width: 639px)').matches?400:800);
+  useEffect(()=>{
+    const media=window.matchMedia('(max-width: 639px)');
+    const resize=()=>setWidth(media.matches?400:800);
+    media.addEventListener('change',resize);
+    return ()=>media.removeEventListener('change',resize);
+  },[]);
+  const art=file && !fallback ? '/preview/art-v2/'+width+'/'+file : '';
   const optimized=src.replace(/^\/uploads\/(?=(prod|banner)-)/,'/preview/home/');
   return <span className={`absolute inset-0 overflow-hidden pointer-events-none ${contain?'':'-z-10'}`}>
     {!loaded && (tiny
       ? <img src={'data:image/webp;base64,'+tiny} alt="" className="absolute inset-0 w-full h-full object-cover blur-md scale-110"/>
       : <span className="absolute inset-0 grid place-items-center px-6 bg-gradient-to-br from-[#682245] to-[#29091f] motion-safe:animate-pulse text-center text-xl font-bold text-white">{alt}</span>)}
-    <picture>
-      {art && <source media="(max-width: 639px)" srcSet={art+'400/'+file}/>}
-      <img src={art?art+'800/'+file:fallback===2?src:optimized} alt={alt} draggable={false}
+    <img src={art||(fallback===2?src:optimized)} alt={alt} draggable={false}
       loading={priority?'eager':'lazy'} fetchPriority={priority?'high':'auto'} decoding="async"
       onLoad={()=>setLoaded(true)} onError={()=>setFallback(n=>Math.min(2,n+1))}
       className={`absolute inset-0 w-full h-full motion-safe:transition-opacity duration-100 ${contain?'object-contain':'object-cover'} ${loaded?'opacity-100':'opacity-0'}`}/>
-    </picture>
   </span>
 }
 
