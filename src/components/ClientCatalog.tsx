@@ -72,7 +72,6 @@ export function ClientCatalog({
   const [categories, setCategories] = useState<Category[]>([]);
   const [stickers, setStickers] = useState<Sticker[]>([]);
   const [homeBanner, setHomeBanner] = useState<HomeBanner>(DEFAULT_HOME_BANNER);
-  const [ownedOnly,setOwnedOnly]=useState(false);
   const [products, setProducts] = useState<ClientProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -544,18 +543,6 @@ export function ClientCatalog({
             </div>
 
             <section className="space-y-4">
-              {products.length > 0 && (
-                <div className="flex items-end justify-between gap-4">
-                  <div>
-                    <h2 className="font-display font-bold text-xl sm:text-2xl text-[#4A0D2E]">
-                      <button onClick={()=>setOwnedOnly(false)} aria-pressed={!ownedOnly} className="mr-4 aria-pressed:underline">Loja</button><button onClick={()=>setOwnedOnly(true)} aria-pressed={ownedOnly} className="aria-pressed:underline">Meus produtos</button>
-                    </h2>
-                    <p className="text-xs sm:text-sm text-[#6E5A65] mt-0.5">
-                      Toque em um produto para acessar ou garantir o seu.
-                    </p>
-                  </div>
-                </div>
-              )}
               <div className="grid grid-cols-2 lg:grid-cols-3 auto-rows-fr items-stretch gap-2.5 sm:gap-6">
               <button
                 type="button"
@@ -589,7 +576,7 @@ export function ClientCatalog({
                   <CardControls unlocked label={homeBanner.ctaLabel || 'Abrir figurinhas'} />
                 </div>
               </button>
-                  {products.filter(p=>!ownedOnly||p.unlocked).map((product,index) => {
+                  {products.map((product,index) => {
                     const isUnlocked = product.unlocked;
                     const safeSalesHref = getSafeHref(product.salesUrl);
                     const safeAccessHref = getSafeHref(product.accessUrl);
