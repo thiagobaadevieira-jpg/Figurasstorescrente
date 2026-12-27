@@ -1,3 +1,4 @@
+import {optimizeCover} from './cover.js';
 import {loginAllowed,signInClient,endClientSession,sessionEmail,publicSummary,customerCatalog,copyOne,mediaBytes,homeCover,smallPreview} from './store.js';
 import {registerKiwi,simulateKiwi} from './kiwify.js';
 import {parseSale,decide} from './cakto.js';
@@ -57,6 +58,7 @@ interface ClientRecord {
 }
 
 interface HomeBannerRecord {
+  coverInfo?:string;
   imageUrl: string | null;
   filename?: string | null;
   title: string;
@@ -65,6 +67,7 @@ interface HomeBannerRecord {
 }
 
 interface ProductRecord {
+  coverInfo?:string;
   id: string;
   title: string;
   description: string;
@@ -445,6 +448,27 @@ const upload = multer({
     }
   },
 });
+
+function receiveHomeCover(field:'cover'|'image'){
+  const upload=mediaUpload.single(field);
+  return (req:Request,res:Response,done:(err?:unknown)=>void)=>{
+    upload(req,res,async err=>{
+      if(err||!req.file)return done(err);
+      const file=req.file;
+      if(!detectImageFormat(file.buffer))return done(new Error('Use PNG, JPG ou WebP.'));
+      try{
+        const {data,info}=await optimizeCover(file.buffer);
+        res.locals.coverInfo=info.width+' × '+info.height+' px · WebP · '+(data.length/1000).toLocaleString('pt-BR',{maximumFractionDigits:1})+' KB · qualidade 80%';
+        file.buffer=data;
+        file.size=file.buffer.length;
+        file.mimetype='image/webp';
+      }catch{
+        return done(new Error('Não foi possível converter a capa. Confira a imagem ou reduza suas dimensões.'));
+      }
+      done();
+    });
+  };
+}
 
 const mediaUpload = multer({
   storage: multer.memoryStorage(),
@@ -869,6 +893,7 @@ export async function startServer() {
       settings: db.settings,
       homeBanner: {
         imageUrl: db.homeBanner.imageUrl,
+        coverInfo: db.homeBanner.coverInfo,
         title: db.homeBanner.title,
         subtitle: db.homeBanner.subtitle,
         ctaLabel: db.homeBanner.ctaLabel,
@@ -930,6 +955,7 @@ export async function startServer() {
       settings: db.settings,
       homeBanner: {
         imageUrl: db.homeBanner.imageUrl,
+        coverInfo: db.homeBanner.coverInfo,
         title: db.homeBanner.title,
         subtitle: db.homeBanner.subtitle,
         ctaLabel: db.homeBanner.ctaLabel,
@@ -1272,7 +1298,7 @@ export async function startServer() {
 
   // Admin: Home Banner (fixed first banner for Figurinhas)
   app.patch('/api/admin/home-banner', requireAdmin, (req, res) => {
-    mediaUpload.single('image')(req, res, (err: unknown) => {
+    receiveHomeCover('image')(req, res, (err: unknown) => {
       if (err) {
         const message = err instanceof Error ? err.message : 'Erro ao processar imagem do banner.';
         res.status(400).json({ error: message });
@@ -1295,6 +1321,7 @@ export async function startServer() {
         removeUploadFile(db.homeBanner.filename);
         db.homeBanner.filename = null;
         db.homeBanner.imageUrl = null;
+        delete db.homeBanner.coverInfo;
       }
 
       if (req.file) {
@@ -1307,6 +1334,7 @@ export async function startServer() {
         const filename = `banner-${crypto.randomUUID().slice(0, 10)}${fmt.ext}`;
         fs.writeFileSync(path.join(UPLOADS_DIR, filename), req.file.buffer);
         db.homeBanner.filename = filename;
+        db.homeBanner.coverInfo=res.locals.coverInfo;
         db.homeBanner.imageUrl = `/uploads/${filename}`;
       }
 
@@ -1315,6 +1343,7 @@ export async function startServer() {
         ok: true,
         homeBanner: {
           imageUrl: db.homeBanner.imageUrl,
+        coverInfo: db.homeBanner.coverInfo,
           title: db.homeBanner.title,
           subtitle: db.homeBanner.subtitle,
           ctaLabel: db.homeBanner.ctaLabel,
@@ -1325,7 +1354,7 @@ export async function startServer() {
 
   // Admin: Products CRUD + Webhook Management
   app.post('/api/admin/products', requireAdmin, (req, res) => {
-    mediaUpload.single('cover')(req, res, (err: unknown) => {
+    receiveHomeCover('cover')(req, res, (err: unknown) => {
       if (err) {
         const message = err instanceof Error ? err.message : 'Erro ao processar capa do produto.';
         res.status(400).json({ error: message });
@@ -1390,6 +1419,7 @@ export async function startServer() {
         description: description.slice(0, 180),
         priceLabel,
         coverUrl,
+        coverInfo:res.locals.coverInfo,
         coverFilename,
         salesUrl,
         accessType,
@@ -1412,7 +1442,7 @@ export async function startServer() {
   });
 
   app.patch('/api/admin/products/:id', requireAdmin, (req, res) => {
-    mediaUpload.single('cover')(req, res, async (err: unknown) => {
+    receiveHomeCover('cover')(req, res, async (err: unknown) => {
       if (err) {
         const message = err instanceof Error ? err.message : 'Erro ao processar capa do produto.';
         res.status(400).json({ error: message });
@@ -1476,6 +1506,7 @@ export async function startServer() {
         removeUploadFile(product.coverFilename);
         product.coverFilename = null;
         product.coverUrl = null;
+        delete product.coverInfo;
       }
       if (req.file) {
         const fmt = detectImageFormat(req.file.buffer);
@@ -1487,6 +1518,7 @@ export async function startServer() {
         const coverFilename = `prod-${crypto.randomUUID().slice(0, 10)}${fmt.ext}`;
         fs.writeFileSync(path.join(UPLOADS_DIR, coverFilename), req.file.buffer);
         product.coverFilename = coverFilename;
+        product.coverInfo=res.locals.coverInfo;
         product.coverUrl = `/uploads/${coverFilename}`;
       }
 

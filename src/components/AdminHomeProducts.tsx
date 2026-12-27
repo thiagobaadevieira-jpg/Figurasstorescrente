@@ -400,10 +400,11 @@ export function AdminHomeProducts({
               </button>
             )}
             <span className="text-xs text-[#7A6671]">
-              PNG, JPG ou WebP · A imagem aparece inteira sem cortes na Home
+              PNG, JPG ou WebP · Conversão automática para WebP a 80%, até 1000 px de altura, mantendo a proporção.
             </span>
           </div>
 
+          <CoverDetails url={homeBanner.imageUrl} info={homeBanner.coverInfo}/>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-[#4A0D2E]/8">
             <div>
               <label htmlFor="banner-title" className="block text-xs font-semibold text-[#4A0D2E] mb-1">
@@ -501,7 +502,7 @@ export function AdminHomeProducts({
                     <span className="mt-2 text-xs font-semibold text-[#4A0D2E]">
                       Escolher imagem de capa
                     </span>
-                    <span className="mt-0.5 text-[11px] text-[#7A6671]">PNG, JPG ou WebP · 1000 × 1200 px</span>
+                    <span className="mt-0.5 text-[11px] text-[#7A6671]">PNG, JPG ou WebP · Arte sugerida 1000 × 1200 px · Conversão para WebP a 80%, até 1000 px de altura</span>
                   </div>
                 )}
               </label>
@@ -667,7 +668,9 @@ export function AdminHomeProducts({
                       />
 
                       <PackFiles key={product.id} product={product.id} title={product.title} token={adminToken} />
-                      <p className="text-sm font-semibold">Trocar capa do produto · 1000 × 1200 px</p>
+                      <CoverDetails url={product.coverUrl} info={product.coverInfo}/>
+                      <CoverDetails file={editCoverFile}/>
+                      <p className="text-sm font-semibold">Trocar capa do produto · Arte sugerida 1000 × 1200 px · Conversão para WebP a 80%, até 1000 px de altura</p>
                       {editAccessUrl && <input type="url" value={editAccessUrl} onChange={e=>setEditAccessUrl(e.target.value)}/>}
                       <div className="flex flex-wrap items-center gap-3">
                         <input
@@ -715,6 +718,7 @@ export function AdminHomeProducts({
                         </div>
 
                         <div className="flex-1 min-w-0 space-y-2">
+                          {product.coverInfo && <CoverDetails url={product.coverUrl} info={product.coverInfo}/>}
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div>
                               <div className="flex flex-wrap items-center gap-2">
@@ -871,4 +875,33 @@ function ShortDescription({value,onChange}:{value:string;onChange:(v:string)=>vo
     </div>
     {limit&&<p role="status" className="text-xs text-[#9c261c]">O texto precisa caber em duas linhas. Encurte a descrição.</p>}
   </div>
+}
+
+function CoverDetails({url,info,file}:{url?:string|null;info?:string;file?:File|null}){
+  const [details,setDetails]=useState('');
+  useEffect(()=>{
+    setDetails('');
+    if(!file&&(info||!url))return;
+    const controller=new AbortController();
+    async function inspect(){
+      const blob=file||await fetch(url!,{signal:controller.signal}).then(r=>{
+        if(!r.ok)throw Error();
+        return r.blob();
+      });
+      if(!blob)throw Error();
+      const src=URL.createObjectURL(blob);
+      try{
+        const image=new Image();
+        image.src=src;
+        await image.decode();
+        if(!controller.signal.aborted)setDetails(image.naturalWidth+' × '+image.naturalHeight+' px · '+blob.type.replace('image/','').toUpperCase()+' · '+(blob.size/1000).toLocaleString('pt-BR',{maximumFractionDigits:1})+' KB');
+      }finally{URL.revokeObjectURL(src)}
+    }
+    void inspect().catch(()=>{if(!controller.signal.aborted)setDetails('Não foi possível ler a imagem.')});
+    return ()=>controller.abort();
+  },[url,info,file]);
+  if(!url&&!file)return null;
+  return <p aria-live="polite" className="text-xs text-[#4A0D2E] rounded-lg bg-[#FCF6F8] px-3 py-2">
+    <strong>{file?'Arquivo selecionado':'Capa salva'}</strong> · {(!file&&info)||details||'Verificando…'}
+  </p>
 }

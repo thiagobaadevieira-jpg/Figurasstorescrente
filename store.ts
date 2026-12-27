@@ -421,10 +421,10 @@ function prepareCover(file:string,source?:Buffer){
     const bytes=source??await originalOrBackup(file);
     const art=sharp(bytes,{limitInputPixels:40000000}).rotate();
     const [scaled,tiny]=await Promise.all([
-      art.clone().resize(800,960,{fit:'inside',withoutEnlargement:true}).webp({quality:85}).toBuffer(),
+      source && /\.webp$/i.test(file) ? bytes : art.clone().resize({height:1000,withoutEnlargement:true}).webp({quality:80}).toBuffer(),
       art.clone().resize(24,29,{fit:'inside',withoutEnlargement:true}).webp({quality:45}).toBuffer()
     ]);
-    const optimized=/\.webp$/i.test(file)&&bytes.length<scaled.length?bytes:scaled;
+    const optimized=scaled;
     await Promise.all([saveThumb('home-v1:'+file,optimized),saveThumb('tiny-v1:'+file,tiny)]).catch(()=>console.warn('Home cover cache unavailable'));
     return optimized;
   })().finally(()=>makingCovers.delete(file));
