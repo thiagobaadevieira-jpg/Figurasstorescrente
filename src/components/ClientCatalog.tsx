@@ -568,8 +568,7 @@ export function ClientCatalog({
               >
                 <div className="relative w-full h-full text-center bg-gradient-to-br from-[#4A0D2E] via-[#35061F] to-[#210213] text-white [container-type:inline-size]">
                   {homeBanner.imageUrl ? (
-                    <img src={homeBanner.imageUrl} alt={homeBanner.title || 'Figurinhas para Stories'}
-                      className="absolute inset-0 w-full h-full object-contain" />
+                    <HomeCover key={homeBanner.imageUrl} src={homeBanner.imageUrl} tiny={homeBanner.tiny} alt={homeBanner.title || "Figurinhas para Stories"} priority contain />
                   ) : (
                     <div className="absolute inset-x-0 top-[13%] bottom-[18%] flex flex-col items-center justify-center [overflow-wrap:anywhere]">
                     <h2 className="w-[88%] font-display font-extrabold text-[9.6cqw] leading-[1.04] tracking-tight text-balance">
@@ -592,7 +591,7 @@ export function ClientCatalog({
                   <CardControls unlocked label={homeBanner.ctaLabel || 'Abrir figurinhas'} />
                 </div>
               </button>
-                  {products.filter(p=>!ownedOnly||p.unlocked).map((product) => {
+                  {products.filter(p=>!ownedOnly||p.unlocked).map((product,index) => {
                     const isUnlocked = product.unlocked;
                     const safeSalesHref = getSafeHref(product.salesUrl);
                     const safeAccessHref = getSafeHref(product.accessUrl);
@@ -600,8 +599,7 @@ export function ClientCatalog({
                     const cardInner = (
                       <span className="relative isolate flex flex-1 w-full flex-col items-center justify-between overflow-hidden bg-gradient-to-br from-[#4A0D2E] to-[#240616] text-white [container-type:inline-size]">
                         {product.coverUrl ? (
-                          <img src={product.coverUrl} alt={product.title} loading="lazy" draggable={false}
-                            className="absolute inset-0 -z-10 w-full h-full object-cover" />
+                          <HomeCover key={product.coverUrl} src={product.coverUrl} alt={product.title} tiny={product.tiny} priority={index<2} />
                         ) : (
                           <span className="absolute inset-x-[8%] top-[17%] bottom-[20%] flex flex-col justify-center gap-3 [overflow-wrap:anywhere]">
                             <span className="font-display text-[8cqw] font-bold leading-tight line-clamp-3">{product.title}</span>
@@ -1235,4 +1233,21 @@ function CardControls({unlocked, label}: {unlocked: boolean; label: string}) {
       </span>
     </span>
   );
+}
+
+function HomeCover({src,alt,tiny,priority,contain=false}:{
+  src:string;alt:string;tiny?:string;priority:boolean;contain?:boolean
+}){
+  const [loaded,setLoaded]=useState(false);
+  const [fallback,setFallback]=useState(false);
+  const optimized=src.replace(/^\/uploads\/(?=(prod|banner)-)/,'/preview/home/');
+  return <span className={`absolute inset-0 overflow-hidden pointer-events-none ${contain?'':'-z-10'}`}>
+    {!loaded && (tiny
+      ? <img src={'data:image/webp;base64,'+tiny} alt="" className="absolute inset-0 w-full h-full object-cover blur-md scale-110"/>
+      : <span className="absolute inset-0 grid place-items-center px-6 bg-gradient-to-br from-[#682245] to-[#29091f] motion-safe:animate-pulse text-center text-xl font-bold text-white">{alt}</span>)}
+    <img src={fallback?src:optimized} alt={alt} draggable={false}
+      loading={priority?'eager':'lazy'} fetchPriority={priority?'high':'auto'} decoding="async"
+      onLoad={()=>setLoaded(true)} onError={()=>setFallback(true)}
+      className={`absolute inset-0 w-full h-full motion-safe:transition-opacity duration-200 ${contain?'object-contain':'object-cover'} ${loaded?'opacity-100':'opacity-0'}`}/>
+  </span>
 }

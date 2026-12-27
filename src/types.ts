@@ -46,6 +46,7 @@ export interface AppSettings {
 }
 
 export interface HomeBanner {
+  tiny?: string;
   imageUrl: string | null;
   title: string;
   subtitle: string;
@@ -71,6 +72,7 @@ export interface StoreProduct {
 }
 
 export interface ClientProduct {
+  tiny?: string;
   id: string;
   title: string;
   description: string;

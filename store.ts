@@ -155,7 +155,8 @@ export async function syncMedia(jwt:string,before:DatabaseSchema|undefined,after
     if(!upload.ok) throw Error('Storage upload')
     if(process.env.VERCEL){
       const bytes=fs.readFileSync(path)
-      await makeThumb(bytes).then(b=>saveThumb(file,b)).catch(()=>{})
+      if(coverPattern.test(file))await prepareCover(file,bytes).catch(()=>console.warn('Home cover deferred'));
+      else await makeThumb(bytes).then(b=>saveThumb(file,b)).catch(()=>{})
       if(!upload.headers.get('etag')&&!(await privateObject(file)).equals(bytes))throw Error('Storage verification failed')
     }
   }
@@ -365,11 +366,12 @@ export async function publicSummary(){
 export async function customerCatalog(email:string){
   const [row]=await sql`select jsonb_build_object('accessMode','restricted','welcomeMessage',data->>'welcomeMessage','gridDarkness',data->'gridDarkness') as settings,
     (select data from colae.banners where id='home') as banner,
+    (select encode(t.content,'base64') from colae.banners b join colae.thumbnails t on t.filename='tiny-v1:'||(b.data->>'filename') where b.id='home') as tiny,
     (select json_agg(c.data order by (c.data->>'order')::int) from colae.categories c where ${visibleCategories()}) as categories,
     (select json_agg(s.data order by s.data->>'createdAt' desc,s.id) from colae.stickers s where ${visibleStickers()}) as stickers,
     (select json_object_agg(id,copies) from colae.sticker_stats) as counts,
     (select json_agg(json_build_object('id',p.id,'title',p.data->>'title','description',p.data->>'description',
-      'coverUrl',p.data->>'coverUrl','salesUrl',p.data->>'salesUrl','priceLabel',p.data->>'priceLabel',
+      'tiny',(select encode(t.content,'base64') from colae.thumbnails t where t.filename='tiny-v1:'||(p.data->>'coverFilename')),'coverUrl',p.data->>'coverUrl','salesUrl',p.data->>'salesUrl','priceLabel',p.data->>'priceLabel',
       'accessType',p.data->>'accessType','linkedCategoryId',p.data->>'linkedCategoryId','order',p.data->'order',
       'unlocked',a.client_id is not null,'accessUrl',d.url) order by (p.data->>'order')::int)
       from colae.products p left join colae.product_access a on a.product_id=p.id
@@ -377,7 +379,7 @@ export async function customerCatalog(email:string){
       left join colae.product_deliveries d on d.id=a.product_id where (p.data->>'active')::boolean) as products
     from colae.app_settings where id='main'`;
   const {title,subtitle,ctaLabel,imageUrl}=row.banner??{};
-  return {settings:row.settings,homeBanner:{title,subtitle,ctaLabel,imageUrl},categories:row.categories??[],
+  return {settings:row.settings,homeBanner:{title,subtitle,ctaLabel,imageUrl,tiny:row.tiny},categories:row.categories??[],
     stickers:(row.stickers??[]).map((s:any)=>({...s,copyCount:row.counts?.[s.id]??0})),products:row.products??[]};
 }
 export async function copyOne(id:string){
@@ -407,4 +409,35 @@ export async function mediaBytes(file:string,thumb:boolean,token:string,admin:bo
 const makeThumb=(bytes:Buffer)=>sharp(bytes).rotate().resize(320,320,{fit:'inside',withoutEnlargement:true}).webp({quality:80}).toBuffer();
 async function saveThumb(file:string,bytes:Buffer){
   await sql`insert into colae.thumbnails values(${file},${bytes}) on conflict do nothing`;
+}
+
+// Only marketing art, never stickers or downloadable packs.
+const coverPattern=/^(prod|banner)-[a-f0-9]{8}-[a-f0-9]\.(png|jpg|jpeg|webp|avif)$/i;
+const makingCovers=new Map<string,Promise<Buffer>>();
+function prepareCover(file:string,source?:Buffer){
+  const pending=makingCovers.get(file);
+  if(pending)return pending;
+  const task=(async()=>{
+    const bytes=source??await originalOrBackup(file);
+    const art=sharp(bytes,{limitInputPixels:40000000}).rotate();
+    const [scaled,tiny]=await Promise.all([
+      art.clone().resize(800,960,{fit:'inside',withoutEnlargement:true}).webp({quality:85}).toBuffer(),
+      art.clone().resize(24,29,{fit:'inside',withoutEnlargement:true}).webp({quality:45}).toBuffer()
+    ]);
+    const optimized=/\.webp$/i.test(file)&&bytes.length<scaled.length?bytes:scaled;
+    await Promise.all([saveThumb('home-v1:'+file,optimized),saveThumb('tiny-v1:'+file,tiny)]).catch(()=>console.warn('Home cover cache unavailable'));
+    return optimized;
+  })().finally(()=>makingCovers.delete(file));
+  makingCovers.set(file,task);
+  return task;
+}
+export async function homeCover(file:string,token:string,admin:boolean){
+  if(!coverPattern.test(file)||(!admin&&!token))return null;
+  const auth=admin?sql`true`:sql`exists(select 1 from colae.client_sessions x join colae.clients c on c.id=x.client_id
+    where x.digest=${digest(token)} and x.expires_at>now() and c.data->>'authorized'='true')`;
+  const [row]=await sql`select (select content from colae.thumbnails where filename=${'home-v1:'+file}) as bytes
+    where ${auth} and (exists(select 1 from colae.banners where id='home' and data->>'filename'=${file})
+      or exists(select 1 from colae.products where data->>'coverFilename'=${file} and (${admin} or data->>'active'='true')))`;
+  if(!row)return null;
+  return row.bytes??prepareCover(file);
 }
