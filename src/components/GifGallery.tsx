@@ -1,7 +1,20 @@
-import {useEffect,useRef,useState} from 'react'
+import {useEffect,useRef,useState,useLayoutEffect,useMemo} from 'react'
 import {ArrowLeft,Copy,Download,Share2,Trash2,Upload,X} from 'lucide-react'
 
-type Item={id:number;name:string}
+type Item={id:number;name:string;width:number;height:number}
+function layout(items:Item[],space:number,admin:boolean){
+  const gap=6
+  const count=space<540?2:space<850?3:space<1120?4:5
+  const width=(space-gap*(count-1))/count
+  const heights=Array(count).fill(0)
+  const positions=items.map(item=>{
+    const top=Math.min(...heights)
+    const col=heights.indexOf(top)
+    heights[col]=top+width*(item.height||1)/(item.width||1)+(admin?40:0)+gap
+    return {top,left:col*(width+gap),width}
+  })
+  return {positions,height:Math.max(0,Math.max(...heights)-gap)}
+}
 type Props={admin?:boolean;token?:string;back?:()=>void}
 async function request(url:string,token?:string,options:RequestInit={}){
   const r=await fetch(url,{...options,headers:token?{Authorization:'Bearer '+token}:{}})
@@ -39,8 +52,9 @@ function Tile({item,token,open}:{item:Item;token?:string;open:()=>void}){
   },[])
   const {file,error}=useBlob(visible?'/api/gifs/'+item.id+'/preview?try='+retry:'',token)
   return <button ref={ref} type="button" onClick={()=>error?setRetry(n=>n+1):open()} aria-label={'Abrir '+item.name}
-    className="relative grid place-items-center w-full aspect-square rounded-2xl overflow-hidden bg-[#F2EDEB] border border-[#4A0D2E]/10 hover:border-[#F9412E]">
-    {file?<img alt="" src={file.src} className="absolute inset-0 size-full object-contain p-2"/>:
+    style={{aspectRatio:(item.width||1)+' / '+(item.height||1)}}
+    className="relative grid place-items-center w-full overflow-hidden rounded-md cursor-pointer focus-visible:ring-2 focus-visible:ring-[#F9412E]">
+    {file?<img alt="" src={file.src} className="absolute inset-0 size-full object-contain"/>:
       error?<span className="text-xs p-2">Tentar novamente</span>:<span className="text-xs text-stone-500 animate-pulse">GIF</span>}
   </button>
 }
@@ -141,6 +155,17 @@ function Grid({admin,token}:Props){
   const [deleting,setDeleting]=useState(0)
   const [deleteError,setDeleteError]=useState('')
   const bottom=useRef<HTMLDivElement>(null)
+  const gallery=useRef<HTMLDivElement>(null)
+  const [space,setSpace]=useState(0)
+  useLayoutEffect(()=>{
+    const el=gallery.current!
+    const measure=()=>setSpace(el.clientWidth)
+    measure()
+    const observer=new ResizeObserver(measure)
+    observer.observe(el)
+    return ()=>observer.disconnect()
+  },[])
+  const grid=useMemo(()=>layout(items,space,!!admin),[items,space,admin])
   useEffect(()=>{
     const ctrl=new AbortController()
     setBusy(true);setError('')
@@ -167,10 +192,10 @@ function Grid({admin,token}:Props){
   }
   return <>
     {deleteError&&<p role="alert">{deleteError}</p>}
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-5">
-      {items.map(item=><div key={item.id} className="min-w-0">
+    <div ref={gallery} className="relative w-full" style={{height:grid.height}}>
+      {space>0&&items.map((item,index)=><div key={item.id} className="absolute" style={grid.positions[index]}>
         <Tile item={item} token={token} open={()=>select(item)}/>
-        {admin&&<div className="flex items-center justify-between gap-1"><span className="truncate text-xs">{item.name}</span>
+        {admin&&<div className="flex items-center justify-between gap-1 h-[40px]"><span className="truncate text-xs">{item.name}</span>
           <button type="button" aria-label={'Excluir '+item.name} disabled={!!deleting} onClick={()=>remove(item)} className="size-10 grid shrink-0 place-items-center text-red-700"><Trash2 size={16}/></button></div>}
       </div>)}
     </div>

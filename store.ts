@@ -592,12 +592,26 @@ const gifAllowed=(admin:boolean,email:string)=>admin?sql`true`:sql`exists(
   select 1 from colae.product_access a join colae.clients c on c.id=a.client_id
   join colae.products p on p.id=a.product_id
   where a.product_id=${gifProduct} and c.email=${email} and c.data->>'authorized'='true' and p.data->>'active'='true')`
+// Dimensions from the first WebP chunk, without reading the animation frames.
+function gifDimensions(hex:string){
+  const header=Buffer.from(hex,'hex')
+  const kind=header.toString('ascii',12,16)
+  if(header.length>=30){
+    if(kind==='VP8X')return {width:1+header.readUIntLE(24,3),height:1+header.readUIntLE(27,3)}
+    if(kind==='VP8 ')return {width:header.readUInt16LE(26)&16383,height:header.readUInt16LE(28)&16383}
+    if(kind==='VP8L'){
+      const bits=header.readUInt32LE(21)
+      return {width:1+(bits&16383),height:1+((bits>>>14)&16383)}
+    }
+  }
+  return {width:1,height:1}
+}
 export async function gifPage(admin:boolean,email:string,before:number){
   const [result]=await sql`select coalesce(json_agg(g order by g.id desc),'[]'::json) as items
-    from (select id,name from colae.gif_library where product_id=${gifProduct} and id<${before}
+    from (select id,name,encode(substring(preview from 1 for 30),'hex') as header from colae.gif_library where product_id=${gifProduct} and id<${before}
     order by id desc limit 21) g having ${gifAllowed(admin,email)}`
   if(!result)return null
-  const items=result.items.slice(0,20)
+  const items=result.items.slice(0,20).map(({header,id,name}:{header:string;id:number;name:string})=>({id,name,...gifDimensions(header)}))
   return {items,next:result.items.length>20?items[19].id:null}
 }
 export async function gifBytes(admin:boolean,email:string,id:number,preview:boolean){
