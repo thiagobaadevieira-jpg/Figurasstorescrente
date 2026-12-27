@@ -1316,18 +1316,35 @@ function PromoCard({file,title,checkout,classes,children}:{file:string;title:str
   const dialog=useRef<HTMLDialogElement>(null)
   const [open,setOpen]=useState(false)
   const [failed,setFailed]=useState(false)
+  const video=useRef<HTMLVideoElement>(null)
+  const [paused,setPaused]=useState(false)
+  useEffect(()=>{
+    if(open)video.current?.play().catch(()=>setPaused(true))
+  },[open])
   return <>
     <button type="button" className={classes} aria-haspopup="dialog" onClick={()=>{
       setFailed(false)
+      setPaused(false)
       setOpen(true)
       dialog.current?.showModal()
     }}>{children}</button>
     <dialog ref={dialog} aria-label={title} onClose={()=>setOpen(false)}
+      onClick={e=>{if(e.target===e.currentTarget)e.currentTarget.close()}}
       className="m-auto rounded-2xl bg-[#26051a] text-white backdrop:bg-black/75 w-[min(92vw,400px,48dvh)] p-0">
-      <button type="button" aria-label="Fechar" onClick={()=>dialog.current?.close()} className="absolute z-10 top-2 right-2 rounded-full bg-black/70 size-10 text-2xl">×</button>
+      <button type="button" aria-label="Fechar" onClick={()=>dialog.current?.close()} className="absolute z-10 top-0 right-0 size-11 flex justify-end items-start pt-1 pr-2.5 text-2xl leading-none text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">×</button>
       {open && (failed?<p className="px-4 py-16 text-center">Vídeo indisponível. Você pode continuar para a página de compra.</p>:
-        <video className="aspect-[9/16] w-full object-contain bg-black" autoPlay playsInline controls onError={()=>setFailed(true)}
-          src={'https://gahyugxpiquwjldfyail.supabase.co/storage/v1/object/public/colae-promo/'+file}/>)}
+        <button type="button" className="relative block w-full" aria-label={paused?'Reproduzir vídeo':'Pausar vídeo'}
+          onClick={()=>{
+            const player=video.current
+            if(!player)return
+            if(player.paused)player.play().catch(()=>setPaused(true))
+            else player.pause()
+          }}>
+        <video ref={video} className="block aspect-[9/16] w-full object-contain" playsInline
+          onPlaying={()=>setPaused(false)} onPause={()=>setPaused(true)} onError={()=>setFailed(true)}
+          src={'https://gahyugxpiquwjldfyail.supabase.co/storage/v1/object/public/colae-promo/'+file}/>
+        {paused && <span className="absolute inset-0 grid place-items-center text-white font-bold drop-shadow-lg">Toque para reproduzir</span>}
+        </button>)}
       <a href={checkout} target="_blank" rel="noopener noreferrer" onClick={()=>dialog.current?.close()}
         className="flex items-center justify-center gap-2 m-3 p-3 rounded-xl bg-[#F9412E] hover:bg-[#E13220] font-bold">Comprar agora <ArrowRight size={18}/></a>
     </dialog>
