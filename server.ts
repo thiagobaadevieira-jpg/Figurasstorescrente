@@ -713,7 +713,7 @@ export async function startServer() {
       const mini=req.path.startsWith('/preview/mini/');
       const bytes=montage||mini?await smallPreview(montage?file.slice(0,-5):file,montage,clientToken(req),admin):cover?await homeCover(file,clientToken(req),admin):await mediaBytes(file,thumb,clientToken(req),admin);
       if(!bytes)return res.sendStatus(404);
-      res.set({'Cache-Control':montage||mini?'private, max-age=300':cover?'private, max-age=604800, immutable':thumb?'private, no-cache, must-revalidate':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff'});
+      res.set({'Cache-Control':(montage||cover||/^category-[a-f0-9]{8}-[a-f0-9]\./i.test(file))?'private, max-age=604800, immutable':mini?'private, max-age=300':thumb?'private, no-cache, must-revalidate':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff'});
       res.type(thumb?'webp':file.split('.').pop()!).send(bytes);
     } catch {res.sendStatus(503)}
   })

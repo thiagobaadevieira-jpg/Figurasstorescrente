@@ -242,6 +242,32 @@ export function ClientCatalog({
     });
   }, [categories, normalizedQuery, stickersByCategory]);
 
+  const coverList=useMemo(()=>filteredCategories.map(category=>
+    categoryImage(category,stickersByCategory.get(category.id)??[])
+  ),[filteredCategories,stickersByCategory]);
+
+  useEffect(()=>{
+    const home=activeTab==='home';
+    if(!coverList.length||(!home&&(activeTab!=='categories'||selectedCategoryId)))return;
+    const connection=(navigator as Navigator & {connection?:{saveData?:boolean}}).connection;
+    if(connection?.saveData)return;
+    const count=window.matchMedia('(min-width: 1024px)').matches?6:window.matchMedia('(min-width: 640px)').matches?4:3;
+    const urls=(home?coverList.slice(0,count):coverList.slice(3)).filter(Boolean);
+    let stopped=false;
+    async function warm(){
+      // Keep background requests below the priority of visible covers.
+      while(!stopped&&urls.length&&!document.hidden){
+        const img=new Image();
+        img.fetchPriority='low';
+        img.decoding='async';
+        img.src=urls.shift()!;
+        await img.decode().catch(()=>{});
+      }
+    }
+    const timer=window.setTimeout(()=>{void warm()},home?120:350);
+    return ()=>{stopped=true;window.clearTimeout(timer)};
+  },[activeTab,selectedCategoryId,coverList]);
+
   const categoryNameMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const cat of categories) {
@@ -906,7 +932,7 @@ export function ClientCatalog({
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                {filteredCategories.map((category) => {
+                {filteredCategories.map((category,index) => {
                   const samples = stickersByCategory.get(category.id) ?? [];
                   return (
                     <button
@@ -920,9 +946,9 @@ export function ClientCatalog({
                     >
                       <div className="h-44 sm:h-48 w-full bg-[#1E121A] overflow-hidden">
                         {category.coverUrl ? (
-                          <img src={category.coverUrl} alt={'Capa de '+category.name} loading="lazy" className="w-full h-full object-contain" />
+                          <CategoryImage key={category.coverUrl} src={category.coverUrl} alt={'Capa de '+category.name} early={index<3} />
                         ) : samples.length ? (
-                          <CategoryMontage id={category.id} items={samples.slice(0,6)} />
+                          <CategoryMontage key={coverList[index]} src={coverList[index]} early={index<3} items={samples.slice(0,6)} />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-sm text-white/60">Sem figurinhas</div>
                         )}
@@ -1236,14 +1262,37 @@ function CardDescription({text,overlay=false}:{text:string;overlay?:boolean}){
   );
 }
 
-function CategoryMontage({id,items}:{id:string;items:Sticker[]}){
+function categoryImage(category:Category,items:Sticker[]){
+  if(category.coverUrl)return category.coverUrl;
+  const first=items.slice(0,6);
+  if(!first.length||first.some(item=>item.kind!=='upload'))return '';
+  const version=first.map(item=>item.imageUrl||item.id).join(',');
+  return '/preview/mosaic/'+encodeURIComponent(category.id)+'.webp?v='+encodeURIComponent(version);
+}
+
+function CategoryImage({src,alt,early,onError}:{src:string;alt:string;early:boolean;onError?:()=>void}){
+  const ref=useRef<HTMLImageElement>(null);
+  useEffect(()=>{
+    const image=ref.current;
+    if(early||!image||!('IntersectionObserver' in window))return;
+    const observer=new IntersectionObserver(([entry])=>{
+      if(entry?.isIntersecting){
+        image.fetchPriority='high';
+        image.loading='eager';
+        observer.disconnect();
+      }
+    },{rootMargin:'100px 0px'});
+    observer.observe(image);
+    return ()=>observer.disconnect();
+  },[src,early]);
+  return <img ref={ref} src={src} alt={alt} loading={early?'eager':'lazy'}
+    fetchPriority={early?'high':'auto'} decoding="async" onError={onError}
+    className={alt?'w-full h-full object-contain':'w-full h-full object-contain bg-checker-light'}/>;
+}
+
+function CategoryMontage({src,items,early}:{src:string;items:Sticker[];early:boolean}){
   const [failed,setFailed]=useState(false);
-  const version=items.map(s=>s.id).join(',');
-  if(!failed && items.every(s=>s.kind==='upload')){
-    return <img src={'/preview/mosaic/'+encodeURIComponent(id)+'.webp?v='+encodeURIComponent(version)}
-      loading="lazy" decoding="async" alt="" onError={()=>setFailed(true)}
-      className="w-full h-full object-contain bg-checker-light"/>;
-  }
+  if(!failed&&src)return <CategoryImage src={src} alt="" early={early} onError={()=>setFailed(true)}/>;
   return <div aria-hidden="true" className="grid grid-cols-3 grid-rows-2 h-full w-full gap-x-3 gap-y-2 px-3 py-2 bg-checker-light">
     {Array.from({length:6},(_,i)=>{
       const shift=3%items.length===0?Math.floor(i/3):0;
