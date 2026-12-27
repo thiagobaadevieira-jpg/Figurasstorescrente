@@ -586,3 +586,53 @@ export async function renewAdmin(refresh:string,oldJwt:string){
   if(!prev.session_id||prev.session_id!==next.session_id||prev.sub!==next.sub)return null
   return {jwt:access_token as string,refresh:refresh_token as string}
 }
+
+import {gifProduct} from './src/gifProduct.js'
+const gifAllowed=(admin:boolean,email:string)=>admin?sql`true`:sql`exists(
+  select 1 from colae.product_access a join colae.clients c on c.id=a.client_id
+  join colae.products p on p.id=a.product_id
+  where a.product_id=${gifProduct} and c.email=${email} and c.data->>'authorized'='true' and p.data->>'active'='true')`
+export async function gifPage(admin:boolean,email:string,before:number){
+  const [result]=await sql`select coalesce(json_agg(g order by g.id desc),'[]'::json) as items
+    from (select id,name from colae.gif_library where product_id=${gifProduct} and id<${before}
+    order by id desc limit 21) g having ${gifAllowed(admin,email)}`
+  if(!result)return null
+  const items=result.items.slice(0,20)
+  return {items,next:result.items.length>20?items[19].id:null}
+}
+export async function gifBytes(admin:boolean,email:string,id:number,preview:boolean){
+  const [row]=await sql`select filename,${preview?sql`preview`:sql`null::bytea`} as bytes
+    from colae.gif_library where product_id=${gifProduct} and id=${id} and ${gifAllowed(admin,email)}`
+  if(!row)return null
+  return preview?row.bytes:privateObject(row.filename)
+}
+async function eraseGif(filename:string,jwt:string){
+  const res=await fetch(storage+'/object/colae-media',{method:'DELETE',
+    headers:{apikey:publicKey,Authorization:'Bearer '+jwt,'Content-Type':'application/json'},
+    body:JSON.stringify({prefixes:[filename]}),signal:AbortSignal.timeout(15000)})
+  if(!res.ok)throw Error('Storage delete')
+}
+export async function addGif(name:string,bytes:Buffer,preview:Buffer,jwt:string){
+  const checksum=createHash('sha256').update(bytes).digest('hex')
+  const filename='gif-'+randomBytes(20).toString('hex')+'.gif'
+  const upload=await fetch(storage+'/object/colae-media/'+filename,{method:'POST',
+    headers:{apikey:publicKey,Authorization:'Bearer '+jwt,'Content-Type':'image/gif'},
+    body:new Uint8Array(bytes),signal:AbortSignal.timeout(20000)})
+  if(!upload.ok)throw Error('Storage upload')
+  try{
+    if(!(await privateObject(filename)).equals(bytes))throw Error('GIF integrity')
+    await sql`insert into colae.gif_library(product_id,name,filename,checksum,preview)
+      values(${gifProduct},${name},${filename},${checksum},${preview})`
+  }catch(error){
+    if((error as any).code==='23505'||(error as any).code==='23503'||(error as Error).message==='GIF integrity')
+      await eraseGif(filename,jwt).catch(()=>{})
+    throw error
+  }
+}
+export async function deleteGif(id:number,jwt:string){
+  const [row]=await sql`select filename from colae.gif_library where product_id=${gifProduct} and id=${id}`
+  if(!row)return false
+  await eraseGif(row.filename,jwt)
+  await sql`delete from colae.gif_library where product_id=${gifProduct} and id=${id}`
+  return true
+}

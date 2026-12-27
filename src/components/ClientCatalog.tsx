@@ -1,3 +1,5 @@
+import {GifGallery} from './GifGallery';
+import {gifProduct} from '../gifProduct';
 import {PackButton} from './PackFiles';
 import { defaultGridDarkness, gridTone } from '../utils/gridTone';
 import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react';
@@ -46,7 +48,7 @@ interface ClientCatalogProps {
   onOpenAdmin: () => void;
 }
 
-type ClientTab = 'home' | 'categories' | 'newest' | 'favorites' | 'guide';
+type ClientTab = 'gifs' | 'home' | 'categories' | 'newest' | 'favorites' | 'guide';
 
 interface ToastState {
   sticker: Sticker;
@@ -562,6 +564,8 @@ export function ClientCatalog({
               Entrar novamente
             </button>
           </div>
+        ) : activeTab === 'gifs' ? (
+          <GifGallery token={adminToken||undefined} back={()=>setActiveTab('home')}/>
         ) : activeTab === 'home' ? (
           /* Home View — Fixed Figurinhas Banner + Store Products Showcase */
           <div className="space-y-8">
@@ -624,13 +628,14 @@ export function ClientCatalog({
                           </span>
                         )}
                         {product.description && <CardDescription text={product.description} overlay={!!product.coverUrl} />}
-                        <CardControls price={price} unlocked={isUnlocked} label={isUnlocked ? (product.postCta || 'Acessar Pack') : 'Liberar acesso'} />
+                        <CardControls price={price} unlocked={isUnlocked} label={isUnlocked ? (product.id===gifProduct?'Abrir GIFs':product.postCta || 'Acessar Pack') : 'Liberar acesso'} />
                       </span>
                     );
 
                     const cardClasses =
                       'group w-full min-w-0 self-stretch text-center rounded-xl sm:rounded-3xl bg-[#2C081C] border border-[#4A0D2E]/10 hover:border-[#F9412E]/55 transition-colors duration-200 overflow-hidden flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E]';
 
+                    if(isUnlocked&&product.id===gifProduct)return <button type="button" key={product.id} className={cardClasses} onClick={()=>{setActiveTab('gifs');window.scrollTo(0,0)}}>{cardInner}</button>
                     if (isUnlocked && product.accessType === 'category' && product.linkedCategoryId) {
                       return (
                         <button

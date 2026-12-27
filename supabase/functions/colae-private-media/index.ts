@@ -16,7 +16,7 @@ Deno.serve(async req=>{
       method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({ticket_hash})})
     if(!result.ok)return deny(503)
     const file=await result.json()
-    if(typeof file!=='string'||!/^[-\w]+\.(png|jpeg|jpg|avif|webp)$/.test(file))return deny()
+    if(typeof file!=='string'||!(/^[\w-]+\.(png|jpeg|jpg|avif|webp)$/.test(file)||/^gif-[a-f0-9]{40}\.gif$/.test(file)))return deny()
     const object=await fetch(base+'/storage/v1/object/authenticated/colae-media/'+encodeURIComponent(file),{headers,redirect:'error'})
     if(!object.ok)return deny(502)
     return new Response(object.body,{headers:{'Content-Type':'application/octet-stream','Cache-Control':'private, no-store'}})

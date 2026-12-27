@@ -1,3 +1,5 @@
+import {GifGallery} from './GifGallery';
+import {Film} from 'lucide-react';
 import {ClientAccess} from './ClientAccess';
 import {CaktoPanel} from './CaktoPanel';
 import {AdminMfa} from './AdminMfa';
@@ -40,7 +42,7 @@ interface AdminPanelProps {
   onPreviewAsClient: () => void;
 }
 
-type AdminSection = 'products' | 'upload' | 'stickers' | 'categories' | 'clients' | 'settings';
+type AdminSection = 'gifs' | 'products' | 'upload' | 'stickers' | 'categories' | 'clients' | 'settings';
 
 interface QueuedStickerFile {
   id: string;
@@ -612,6 +614,7 @@ export function AdminPanel({
     { id: 'upload', label: 'Subir figurinhas', shortLabel: 'Subir', icon: Upload },
     { id: 'stickers', label: 'Figurinhas', shortLabel: 'Figurinhas', icon: Images },
     { id: 'categories', label: 'Categorias', shortLabel: 'Categorias', icon: FolderPlus },
+    { id: 'gifs', label:'GIFs', shortLabel:'GIFs', icon:Film },
     { id: 'clients', label: 'Clientes (E-mails)', shortLabel: 'Clientes', icon: Users },
     { id: 'settings', label: 'Configurações', shortLabel: 'Ajustes', icon: Settings },
   ];
@@ -1363,6 +1366,8 @@ export function AdminPanel({
                 })}
               </div>
             </div>
+          ) : section === 'gifs' ? (
+            <GifGallery token={adminToken!} admin/>
           ) : section === 'clients' ? (
             /* SECTION 4: CLIENT EMAIL ACCESS MANAGEMENT */
             <div className="space-y-6">
@@ -1582,7 +1587,7 @@ export function AdminPanel({
         aria-label="Navegação administrativa"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#4A0D2E]/10 pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="grid grid-cols-5 h-[60px] items-center">
+        <div className="grid grid-cols-6 h-[60px] items-center">
           {mobileNavItems.map((item) => {
             const Icon = item.icon;
             const active = section === item.id;
@@ -1598,7 +1603,7 @@ export function AdminPanel({
               >
                 <Icon className="w-[20px] h-[20px]" strokeWidth={active ? 2.3 : 1.8} />
                 <span className={`text-[10px] leading-none whitespace-nowrap ${active ? 'font-bold' : 'font-medium'}`}>
-                  {item.shortLabel}
+                  {item.id==='categories'?'Categ.':item.shortLabel}
                 </span>
               </button>
             );

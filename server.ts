@@ -2,7 +2,7 @@ import {optimizeCover} from './cover.js';
 import {publicArtList,publicArt,loginAllowed,signInClient,endClientSession,sessionEmail,publicSummary,customerCatalog,copyOne,mediaBytes,homeCover,smallPreview} from './store.js';
 import {registerKiwi,simulateKiwi} from './kiwify.js';
 import {parseSale,decide} from './cakto.js';
-import {clientAccess,promoUpload,addPng,packFiles,removePng,ownedProducts,logReceipt,receipts,integration,saveIntegration,recordSale} from './store.js';
+import {gifPage,gifBytes,addGif,deleteGif,clientAccess,promoUpload,addPng,packFiles,removePng,ownedProducts,logReceipt,receipts,integration,saveIntegration,recordSale} from './store.js';
 import {renewAdmin,setupFactor,confirmFactor,reserveStickerIds,previewOnly,verifyAdmin,signOut,syncMedia,authenticate, persist, readStore, orderState} from './store.js';
 import sharp from 'sharp';
 import crypto from 'crypto';
@@ -581,6 +581,17 @@ function mediaAllowed(req:Request){
   const match=req.headers.cookie?.match(/(?:^|; *)__Host-colae-media=([0-9]{13})[.]([a-f0-9]{64})(?:;|$)/)
   return !!match && !!readSession(req,cookie(req,'__Host-colae-admin')) && Number(match[1])>Date.now() && safeTokenCompare(match[2],mediaSignature(match[1],cookie(req,'__Host-colae-admin')))
 }
+async function gifPreview(input:Buffer){
+  const options={animated:true,limitInputPixels:45000000}
+  const meta=await sharp(input,options).metadata()
+  if(meta.format!=='gif'||(meta.pages??1)>350)throw Error('invalid')
+  for(const width of [240,144,88]){
+    const bytes=await sharp(input,options).resize({width,height:width,fit:'inside',withoutEnlargement:true})
+      .webp({quality:60,effort:2,loop:0,delay:meta.delay}).toBuffer()
+    if(bytes.length<=524288)return bytes
+  }
+  throw Error('heavy')
+}
 export async function startServer() {
   if(!process.env.VERCEL||previewOnly)committed=db=await readStore();
   const app = express();
@@ -645,7 +656,7 @@ export async function startServer() {
       res.clearCookie('__Host-colae-client',cookieOptions);
       try{if(clientToken(req))await endClientSession(clientToken(req));res.sendStatus(204)}catch{res.sendStatus(503)}
     });
-    app.use(['/api/catalog','/api/pack','/api/client/owned','/api/stickers'],async(req,res,next)=>{
+    app.use(['/api/catalog','/api/gifs','/api/pack','/api/client/owned','/api/stickers'],async(req,res,next)=>{
       if(res.locals.admin)return next();
       try{
         const email=await sessionEmail(clientToken(req));
@@ -742,6 +753,53 @@ export async function startServer() {
     try{res.set('Cache-Control','no-store').json(await promoUpload(res.locals.admin.jwt,crypto.randomUUID()+'.mp4'))}
     catch{res.sendStatus(503)}
   });
+  app.get('/api/gifs',async(req,res)=>{
+    if(!live())return res.sendStatus(403)
+    const before=Number(req.query.before??2147483647)
+    if(!Number.isInteger(before)||before<1||before>2147483647)return res.sendStatus(400)
+    try{
+      const page=await gifPage(!!res.locals.admin,String(req.headers['x-client-email']||''),before)
+      if(!page)return res.sendStatus(403)
+      res.json(page)
+    }catch{res.sendStatus(503)}
+  })
+  app.get('/api/gifs/:id/:kind',async(req,res)=>{
+    if(!live())return res.sendStatus(403)
+    const id=Number(req.params.id),preview=req.params.kind==='preview'
+    if(!Number.isInteger(id)||id<1||id>2147483647||(!preview&&req.params.kind!=='original'))return res.sendStatus(400)
+    try{
+      const bytes=await gifBytes(!!res.locals.admin,String(req.headers['x-client-email']||''),id,preview)
+      if(!bytes)return res.sendStatus(404)
+      res.set('X-Content-Type-Options','nosniff').type(preview?'image/webp':'image/gif').send(bytes)
+    }catch{res.sendStatus(503)}
+  })
+  const uploadGif=multer({storage:multer.memoryStorage(),limits:{fileSize:4194304,files:1}}).single('file')
+  app.post('/api/admin/gifs',requireAdmin,(req,res)=>{
+    if(!live())return res.sendStatus(403)
+    uploadGif(req,res,async err=>{
+      if(err||!req.file)return res.status(400).json({error:'Envie um GIF de até 4 MB.'})
+      const input=req.file.buffer
+      let preview:Buffer
+      try{preview=await gifPreview(input)}
+      catch{return res.status(422).json({error:'GIF inválido ou complexo demais. Reduza a resolução ou a duração.'})}
+      try{
+        const name=req.file.originalname.replace(/\.gif$/i,'').replace(/[^a-zA-Z0-9 _-]/g,'').trim().slice(0,145)||'GIF'
+        await addGif(name+'.gif',input,preview,res.locals.admin.jwt)
+        res.json({ok:true})
+      }catch(e){
+        if((e as any).code==='23505')return res.status(409).json({error:'GIF já cadastrado.'})
+        res.status(503).json({error:'Falha ao armazenar ou conferir o GIF.'})
+      }
+    })
+  })
+  app.delete('/api/admin/gifs/:id',requireAdmin,async(req,res)=>{
+    const id=Number(req.params.id)
+    if(!live()||!Number.isInteger(id)||id<1||id>2147483647)return res.sendStatus(400)
+    try{
+      if(!await deleteGif(id,res.locals.admin.jwt))return res.sendStatus(404)
+      res.json({ok:true})
+    }catch{res.sendStatus(503)}
+  })
   const pngUpload=multer({storage:multer.memoryStorage(),limits:{fileSize:4194304,files:1}});
   app.post('/api/admin/pack/:product',requireAdmin,(req,res)=>{
     if(!live())return res.sendStatus(403);
