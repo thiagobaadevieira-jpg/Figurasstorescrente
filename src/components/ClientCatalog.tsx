@@ -566,24 +566,17 @@ export function ClientCatalog({
                 }}
                 className={`group w-full min-w-0 self-stretch aspect-[5/6] text-left rounded-3xl overflow-hidden border border-[#4A0D2E]/12 hover:border-[#F9412E]/60 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E] block bg-[#2C081C]`}
               >
-                {homeBanner.imageUrl ? (
-                  <div className="relative w-full h-full">
-                    <img
-                      src={homeBanner.imageUrl}
-                      alt={homeBanner.title || 'Figurinhas para Stories'}
-                      className="block w-full h-full object-contain"
-                    />
-                  </div>
-                ) : (
-                  <div className="flex h-full flex-col items-center justify-center text-center bg-gradient-to-br from-[#4A0D2E] via-[#35061F] to-[#210213] text-[#FFFAF6] [container-type:inline-size] [overflow-wrap:anywhere]">
-                    <p className="mt-[5cqw] text-[4cqw] font-medium uppercase tracking-[0.08em] text-[#FF9988]">
-                      Acesso liberado
-                    </p>
-                    <h2 className="mt-[4cqw] w-[88%] font-display font-extrabold text-[10.5cqw] leading-[1.04] tracking-tight text-balance">
+                <div className="relative w-full h-full text-center bg-gradient-to-br from-[#4A0D2E] via-[#35061F] to-[#210213] text-white [container-type:inline-size]">
+                  {homeBanner.imageUrl ? (
+                    <img src={homeBanner.imageUrl} alt={homeBanner.title || 'Figurinhas para Stories'}
+                      className="absolute inset-0 w-full h-full object-contain" />
+                  ) : (
+                    <div className="absolute inset-x-0 top-[13%] bottom-[18%] flex flex-col items-center justify-center [overflow-wrap:anywhere]">
+                    <h2 className="w-[88%] font-display font-extrabold text-[9.6cqw] leading-[1.04] tracking-tight text-balance">
                       {homeBanner.title}
                     </h2>
                     {bannerPhrases.length > 0 && (
-                      <div aria-hidden="true" className="mt-[6.5cqw] flex justify-center gap-[2.7cqw] w-full">
+                      <div aria-hidden="true" className="mt-[4cqw] flex justify-center gap-[2.7cqw] w-full">
                         {bannerPhrases.map(stk => (
                           <div key={stk.id} className="w-[23cqw] h-[23cqw] rounded-[4cqw] bg-white/10 border border-white/20 p-[1.5cqw]">
                             <StickerPreview sticker={stk} />
@@ -591,48 +584,31 @@ export function ClientCatalog({
                         ))}
                       </div>
                     )}
-                    <p className="mt-[5cqw] w-[76%] text-[4.4cqw] leading-[1.38] text-balance">
+                    <p className="mt-[4cqw] w-[84%] text-[4.4cqw] leading-[1.38] text-balance">
                       {homeBanner.subtitle}
                     </p>
-                    <span className="mt-[5cqw] mb-[5cqw] inline-flex items-center justify-center gap-[4cqw] min-w-[67%] max-w-[90%] rounded-[3.5cqw] bg-[#F9412E] group-hover:bg-[#E13220] px-[5cqw] py-[3cqw] font-display text-[5.4cqw] leading-snug font-bold text-white transition-colors">
-                      <span>{homeBanner.ctaLabel}</span>
-                      <ArrowRight className="size-[6cqw] shrink-0 transition-transform group-hover:translate-x-0.5" />
-                    </span>
-                  </div>
-                )}
+                    </div>
+                  )}
+                  <CardControls unlocked label={homeBanner.ctaLabel || 'Abrir figurinhas'} />
+                </div>
               </button>
                   {products.filter(p=>!ownedOnly||p.unlocked).map((product) => {
                     const isUnlocked = product.unlocked;
                     const safeSalesHref = getSafeHref(product.salesUrl);
                     const safeAccessHref = getSafeHref(product.accessUrl);
 
-                    const price = product.priceLabel?.trim();
                     const cardInner = (
                       <span className="relative isolate flex flex-1 w-full flex-col items-center justify-between overflow-hidden bg-gradient-to-br from-[#4A0D2E] to-[#240616] text-white [container-type:inline-size]">
                         {product.coverUrl ? (
                           <img src={product.coverUrl} alt={product.title} loading="lazy" draggable={false}
                             className="absolute inset-0 -z-10 w-full h-full object-cover" />
                         ) : (
-                          <span className="absolute inset-x-[8%] top-[17%] bottom-[31%] flex flex-col justify-center gap-3 [overflow-wrap:anywhere]">
+                          <span className="absolute inset-x-[8%] top-[17%] bottom-[20%] flex flex-col justify-center gap-3 [overflow-wrap:anywhere]">
                             <span className="font-display text-[8cqw] font-bold leading-tight line-clamp-3">{product.title}</span>
                             {product.description && <span className="text-[4cqw] text-white/90 line-clamp-3">{product.description}</span>}
                           </span>
                         )}
-                        <span className={`mt-[4cqw] inline-flex items-center gap-[1.6cqw] rounded-full border-2 px-[4.5cqw] py-[1.2cqw] text-[3.8cqw] leading-tight font-bold uppercase backdrop-blur-md ${isUnlocked ? 'bg-emerald-950/80 border-emerald-400' : 'bg-[#48182D]/85 border-[#F97560]'}`}>
-                          {isUnlocked ? <Unlock className="size-[5cqw] text-emerald-300" /> : <Lock className="size-[5cqw] text-[#FF8871]" />}
-                          {isUnlocked ? 'Acesso liberado' : 'Acesso bloqueado'}
-                        </span>
-                        <span className="flex w-full flex-col items-center gap-[3cqw] pb-[5.5cqw]">
-                          {!isUnlocked && price && (
-                            <span className="max-w-[90%] rounded-full border-2 border-[#FF715A] bg-[#48182D]/85 px-[5cqw] py-[1cqw] font-display text-[5.8cqw] leading-tight font-bold backdrop-blur-md">
-                              {/^[0-9.,]+$/.test(price) ? 'R$ ' + price : price}
-                            </span>
-                          )}
-                          <span className="inline-flex w-[78%] items-center justify-center gap-[3cqw] rounded-[3.5cqw] bg-[#F9412E] py-[3cqw] text-[5.4cqw] leading-snug font-display font-bold transition-colors group-hover:bg-[#E13220] group-focus-visible:bg-[#E13220]">
-                            {isUnlocked ? 'Abrir produto' : 'Comprar agora'}
-                            <ArrowRight className="size-[6cqw] transition-transform group-hover:translate-x-0.5 group-focus-visible:translate-x-0.5" />
-                          </span>
-                        </span>
+                        <CardControls unlocked={isUnlocked} label={isUnlocked ? 'Abrir produto' : 'Comprar agora'} />
                       </span>
                     );
 
@@ -1243,5 +1219,20 @@ function UploadPreview({sticker, thumbnail}: {sticker: Sticker; thumbnail: HTMLI
         className={`absolute inset-0 h-full w-full object-contain ${ready ? 'opacity-100' : 'opacity-0'}`} />}
       {failed && <span role="status" className="absolute bottom-1 inset-x-2 rounded-lg bg-white/95 p-2 text-center text-xs">Não foi possível ampliar. Feche e abra novamente para tentar outra vez.</span>}
     </div>
+  );
+}
+
+function CardControls({unlocked, label}: {unlocked: boolean; label: string}) {
+  return (
+    <span className="absolute inset-0 flex flex-col items-center justify-between pt-[4cqw] pb-[5.5cqw] text-white">
+      <span className={`inline-flex h-[9cqw] w-[60%] items-center justify-center gap-[1.6cqw] rounded-full border-2 text-[3.8cqw] leading-tight font-bold uppercase backdrop-blur-md ${unlocked ? 'bg-emerald-950/80 border-emerald-400' : 'bg-[#48182D]/85 border-[#F97560]'}`}>
+        {unlocked ? <Unlock className="size-[5cqw] text-emerald-300" /> : <Lock className="size-[5cqw] text-[#FF8871]" />}
+        {unlocked ? 'Acesso liberado' : 'Acesso bloqueado'}
+      </span>
+      <span className="inline-flex w-[78%] h-[13.5cqw] items-center justify-center gap-[3cqw] rounded-[3.5cqw] bg-[#F9412E] px-[3cqw] text-[5.4cqw] leading-snug font-display font-bold transition-colors group-hover:bg-[#E13220] group-focus-visible:bg-[#E13220]">
+        <span className="truncate">{label}</span>
+        <ArrowRight className="size-[6cqw] shrink-0 transition-transform group-hover:translate-x-0.5 group-focus-visible:translate-x-0.5" />
+      </span>
+    </span>
   );
 }
