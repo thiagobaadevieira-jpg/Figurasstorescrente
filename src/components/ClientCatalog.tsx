@@ -1254,7 +1254,8 @@ function HomeCover({src,alt,tiny,priority,contain=false}:{
 
 function CardDescription({text,overlay=false}:{text:string;overlay?:boolean}){
   return (
-    <span className={`absolute inset-x-0 top-1/2 bottom-0 pointer-events-none ${overlay?'bg-gradient-to-t from-black/80 via-black/65 to-transparent':''}`}>
+    <span className="absolute inset-x-0 top-1/2 bottom-0 pointer-events-none">
+      {overlay && <span aria-hidden="true" className="absolute inset-x-0 -top-[16%] bottom-0 bg-gradient-to-t from-black/80 via-black/70 via-[62%] to-transparent" />}
       <span className="absolute top-[28%] inset-x-[3%] sm:inset-x-[8%] h-[2.76em] text-center text-white text-[5.1cqw] leading-tight sm:text-[4.4cqw] sm:leading-[1.38]">
         <span className="line-clamp-2 whitespace-pre-wrap text-balance [overflow-wrap:anywhere]">{text}</span>
       </span>
