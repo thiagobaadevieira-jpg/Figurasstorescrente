@@ -853,19 +853,52 @@ export function AdminHomeProducts({
 
 function ShortDescription({value,onChange}:{value:string;onChange:(v:string)=>void}){
   const measure=useRef<HTMLSpanElement>(null);
-  const [limit,setLimit]=useState(false);
+  const [limit,setLimit]=useState('');
+  function fits(text:string){
+    const box=measure.current!;
+    if(text.length>180||text.split('\n').length>2)return false;
+    box.textContent=text+'\u200b';
+    return box.scrollHeight<=40;
+  }
+  function paste(input:HTMLTextAreaElement,raw:string){
+    const text=raw.replace(/\r\n?/g,'\n');
+    if(!text)return;
+    const before=value.slice(0,input.selectionStart);
+    const after=value.slice(input.selectionEnd);
+    const room=Math.max(0,180-before.length-after.length);
+    const sample=text.slice(0,room+1);
+    const parts=typeof Intl.Segmenter==='function'
+      ? Array.from(new Intl.Segmenter('pt-BR',{granularity:'grapheme'}).segment(sample),part=>part.segment)
+      : Array.from(sample);
+    let low=0,high=parts.length;
+    while(low<high){
+      const mid=Math.ceil((low+high)/2);
+      if(fits(before+parts.slice(0,mid).join('')+after))low=mid;
+      else high=mid-1;
+    }
+    const accepted=parts.slice(0,low).join('');
+    setLimit(accepted.length===text.length?'':accepted
+      ? 'Colei o trecho que cabe em duas linhas. O restante foi descartado.'
+      : 'Sem espaço para colar. Selecione ou apague parte da descrição.');
+    if(!accepted)return;
+    onChange(before+accepted+after);
+    const cursor=before.length+accepted.length;
+    requestAnimationFrame(()=>{if(document.activeElement===input)input.setSelectionRange(cursor,cursor)});
+  }
   return <div className="space-y-2">
     <label className="block text-xs font-semibold text-[#4A0D2E]">
       Descrição curta · até 2 linhas no cartão
       <textarea rows={2} value={value} maxLength={180}
         placeholder="Resumo do que a cliente recebe ao comprar"
         className="block w-full mt-1 p-3 rounded-xl border border-[#4A0D2E]/18 text-sm font-normal resize-none focus:outline-none focus:border-[#F9412E]"
+        onPaste={e=>{
+          e.preventDefault();
+          paste(e.currentTarget,e.clipboardData.getData('text/plain'));
+        }}
         onChange={e=>{
           const next=e.currentTarget.value;
-          const box=measure.current!;
-          box.textContent=next+'\u200b';
-          const exceeds=next.split('\n').length>2||box.scrollHeight>40;
-          setLimit(exceeds);
+          const exceeds=!fits(next);
+          setLimit(exceeds?'O texto precisa caber em duas linhas. Encurte a descrição.':'');
           if(!exceeds||next.length<value.length)onChange(next);
         }}/>
     </label>
@@ -873,7 +906,7 @@ function ShortDescription({value,onChange}:{value:string;onChange:(v:string)=>vo
     <div className="rounded-xl bg-[#35061F] text-white p-3 text-center text-sm">
       <span className="mx-auto block max-w-[18em] whitespace-pre-wrap [overflow-wrap:anywhere] line-clamp-2">{value||'Prévia da descrição'}</span>
     </div>
-    {limit&&<p role="status" className="text-xs text-[#9c261c]">O texto precisa caber em duas linhas. Encurte a descrição.</p>}
+    {limit&&<p role="status" className="text-xs text-[#9c261c]">{limit}</p>}
   </div>
 }
 
