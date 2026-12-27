@@ -1234,14 +1234,14 @@ export function AdminPanel({
                   return (
                     <div key={cat.id} className="p-4 sm:p-5 flex flex-col gap-3">
                       <div className="flex flex-wrap items-center gap-3">
-                        {cat.coverUrl && <img src={cat.coverUrl} alt="" className="w-24 h-[60px] object-contain rounded bg-[#1E121A]" />}
+                        {cat.coverUrl && <img src={cat.coverUrl} alt="" className="w-24 h-auto object-contain rounded bg-[#1E121A]" />}
                         <label className="inline-flex items-center rounded-xl border border-[#4A0D2E]/20 bg-[#FFF4EF] px-4 py-2.5 text-sm font-semibold text-[#4A0D2E] cursor-pointer hover:bg-[#FFE9DF] focus-within:ring-2 focus-within:ring-[#F9412E]">
                           {coverBusy===cat.id?'Salvando...':cat.coverUrl?'Trocar capa':'Adicionar capa'}
                           <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={!!coverBusy} onChange={e=>{const file=e.target.files?.[0];if(file) void handleCategoryCover(cat.id,file);e.currentTarget.value=''}} />
                         </label>
                         {cat.coverUrl && <button type="button" className="text-xs text-red-600" disabled={!!coverBusy} onClick={()=>void handleCategoryCover(cat.id,undefined,true)}>Remover capa</button>}
                         <p className="w-full text-xs leading-5 text-[#6E5A65]">
-                          {cat.coverUrl && cat.coverInfo ? 'Capa salva · '+cat.coverInfo : 'Novas capas · 1000 × 625 px · WebP a 80% · Envie até 6 MB'}
+                          {cat.coverUrl && cat.coverInfo ? 'Capa salva · '+cat.coverInfo : 'Novas capas · Até 1000 px de largura, altura proporcional · WebP a 80% · Envie até 6 MB'}
                         </p>
                       </div>
                       {isEditing ? (

@@ -746,12 +746,22 @@ export async function startServer() {
       const bytes=montage||mini?await smallPreview(montage?file.slice(0,-5):file,montage,clientToken(req),admin):cover?await homeCover(file,clientToken(req),admin):await mediaBytes(file,thumb,clientToken(req),admin);
       if(!bytes)return res.sendStatus(404);
       res.set({'Cache-Control':(montage||cover||/^category-[a-f0-9]{8}-[a-f0-9]\./i.test(file))?'private, max-age=604800, immutable':mini?'private, max-age=300':thumb?'private, no-cache, must-revalidate':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff'});
-      if(!thumb && req.query.fit==='trim' && /^category-[\w-]+\.webp$/.test(file)){
+      if(!thumb && req.query.fit==='natural' && /^category-[\w-]+\.webp$/.test(file)){
         const image=sharp(bytes);
-        if((await image.metadata()).hasAlpha){
-          const filled=await image.trim({background:'#00000000',threshold:1})
-            .resize(1000,625,{fit:'cover',position:'centre'}).webp({quality:80}).toBuffer();
-          return res.type('webp').send(filled);
+        const {width,height,hasAlpha}=await image.metadata();
+        if(hasAlpha && width===1000 && height===625){
+          // Remove only fully transparent padding from older category covers.
+          const alpha=await image.clone().extractChannel('alpha').raw().toBuffer();
+          let left=width,right=-1,top=height,bottom=-1;
+          for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+            if(!alpha[y*width+x])continue;
+            left=Math.min(left,x);right=Math.max(right,x);
+            top=Math.min(top,y);bottom=y;
+          }
+          if(right>=0 && (left || top || right<width-1 || bottom<height-1)){
+            const full=await image.extract({left,top,width:right-left+1,height:bottom-top+1}).webp({quality:80}).toBuffer();
+            return res.type('webp').send(full);
+          }
         }
       }
       res.type(thumb?'webp':file.split('.').pop()!).send(bytes);
@@ -1029,14 +1039,14 @@ export async function startServer() {
         try {
           const {data,info}=await sharp(req.file.buffer,{limitInputPixels:40000000})
             .rotate()
-            .resize(1000,625,{fit:'cover',position:'centre'})
+            .resize({width:1000,withoutEnlargement:true})
             .webp({quality:80}).toBuffer({resolveWithObject:true});
           const coverInfo=info.width+' × '+info.height+' px · WebP · '+(data.length/1000).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:2})+' KB · qualidade 80%';
           const filename='category-'+crypto.randomUUID().slice(0,10)+'.webp';
           fs.writeFileSync(path.join(UPLOADS_DIR,filename),data);
           removeUploadFile(category.coverFilename);
           category.coverFilename=filename;
-          category.coverUrl='/uploads/'+filename+'?fit=2';
+          category.coverUrl='/uploads/'+filename+'?fit=original';
           category.coverInfo=coverInfo;
         } catch {
           return res.status(400).json({error:'Não foi possível converter a capa. Confira o arquivo e tente novamente.'});

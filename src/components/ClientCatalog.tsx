@@ -954,7 +954,7 @@ export function ClientCatalog({
                       }}
                       className="group text-left rounded-2xl bg-white border border-[#4A0D2E]/10 hover:border-[#F9412E]/50 transition-all duration-200 overflow-hidden flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E]"
                     >
-                      <div className={category.coverUrl ? 'aspect-[8/5] w-full overflow-hidden' : 'aspect-[8/5] sm:aspect-auto sm:h-48 w-full bg-[#1E121A] overflow-hidden'}>
+                      <div className={category.coverUrl ? 'w-full shrink-0' : 'aspect-[8/5] sm:aspect-auto sm:h-48 w-full bg-[#1E121A] overflow-hidden'}>
                         {category.coverUrl ? (
                           <CategoryImage key={category.coverUrl} src={categoryCoverSrc(category.coverUrl)} alt={'Capa de '+category.name} early={index<3} />
                         ) : samples.length ? (
@@ -1289,7 +1289,7 @@ function categoryImage(category:Category,items:Sticker[]){
 }
 
 function categoryCoverSrc(url:string){
-  return /^\/uploads\/category-[\w-]+\.webp$/.test(url) ? url+'?fit=trim' : url;
+  return /^\/uploads\/category-[\w-]+\.webp$/.test(url) ? url+'?fit=natural' : url;
 }
 
 function CategoryImage({src,alt,early,onError}:{src:string;alt:string;early:boolean;onError?:()=>void}){
@@ -1309,7 +1309,7 @@ function CategoryImage({src,alt,early,onError}:{src:string;alt:string;early:bool
   },[src,early]);
   return <img ref={ref} src={src} alt={alt} loading={early?'eager':'lazy'}
     fetchPriority={early?'high':'auto'} decoding="async" onError={onError}
-    className={alt?'w-full h-full object-cover':'w-full h-full object-contain bg-checker-light'}/>;
+    className={alt?'block w-full h-auto':'w-full h-full object-contain bg-checker-light'}/>;
 }
 
 function CategoryMontage({src,items,early}:{src:string;items:Sticker[];early:boolean}){
