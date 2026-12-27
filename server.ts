@@ -185,8 +185,19 @@ function writes(req:Request,res:Response,next:NextFunction){
         }catch(error){
           console.error('Falha ao salvar', (error as any).code)
           try{ committed=await readStore() }catch{}
-          res.status(503)
-          send({error:'Não foi possível confirmar a gravação. Tente novamente.'})
+          const code=(error as any)?.code
+          const reason=error instanceof Error?error.message:''
+          const conflict=reason==='Concurrent update'||code==='40001'
+          res.status(conflict||code==='23505'?409:503)
+          const message=conflict?'Outro salvamento ou compra alterou os dados. Reabra o cadastro e tente novamente.':
+            code==='23505'?'Um valor exclusivo já está em uso. Verifique o ID do produto e o cadastro existente.':
+            code==='23503'?'Um registro relacionado não existe mais. Atualize a página.':
+            code==='23514'?'O banco recusou um valor fora das regras do cadastro. Revise os campos.':
+            code==='42501'?'O banco negou permissão para gravar os dados.':
+            reason.startsWith('Storage')?'Falha ao armazenar ou verificar a imagem. Tente novamente com uma capa menor.':
+            reason==='Sessão expirada'?'Sessão expirada. Entre novamente no painel.':
+            'Falha ao confirmar a gravação no banco. Confira os dados antes de tentar novamente.'
+          send({error:message})
         }finally{
           db=committed
           resolve()
@@ -463,6 +474,7 @@ function receiveHomeCover(field:'cover'|'image'){
   const upload=mediaUpload.single(field);
   return (req:Request,res:Response,done:(err?:unknown)=>void)=>{
     upload(req,res,async err=>{
+      if(err?.code==='LIMIT_FILE_SIZE')return done(new Error('A capa excede 6 MB. Reduza a imagem antes de enviar.'));
       if(err||!req.file)return done(err);
       const file=req.file;
       if(!detectImageFormat(file.buffer))return done(new Error('Use PNG, JPG ou WebP.'));
@@ -744,7 +756,7 @@ export async function startServer() {
   app.get('/api/admin/me',requireAdmin,(_req,res)=>res.json({ok:true}));
   app.use('/api',(req,res,next)=>{
     if(process.env.VERCEL&&!previewOnly&&!res.locals.admin&&!['/admin/login','/admin/logout'].includes(req.path))
-      return res.sendStatus(401);
+      return res.status(401).json({error:'Sessão administrativa expirada. Entre novamente no painel.'});
     return writes(req,res,next);
   });
   if(process.env.VERCEL) app.get(['/uploads/:file','/preview/:file','/preview/home/:file','/preview/mosaic/:file','/preview/mini/:file'],async(req,res)=>{
@@ -1541,7 +1553,8 @@ export async function startServer() {
       }
       if(typeof req.body?.kiwiId==='string'){
         const id=req.body.kiwiId.trim();
-        if(!validKiwiId(id,product.id))return res.status(400).json({error:'Informe um ID da Kiwify exclusivo para este produto.'});
+        if(!id||id.length>200)return res.status(400).json({error:'O ID da Kiwify precisa ter entre 1 e 200 caracteres.'});
+        if(!validKiwiId(id,product.id))return res.status(409).json({error:'Este ID da Kiwify já está cadastrado em outro produto.'});
         product.kiwiId=id;
       }
       if(typeof req.body?.postCta==='string')product.postCta=req.body.postCta.trim().slice(0,32);

@@ -249,6 +249,9 @@ function ProductEditor({
       return;
     }
 
+    const problem=productProblem(title,kiwiProduct,salesUrl,accessUrl,coverFile)
+    if(problem)return onNotice('error',problem)
+    setNotice(null)
     setCreatingProduct(true);
     try {
       const created=await api.createProduct(adminToken, {
@@ -314,6 +317,11 @@ function ProductEditor({
   }
 
   async function handleSaveEdit(productId: string) {
+    const problem=productProblem(editTitle,kiwiProduct,editSalesUrl,editAccessUrl,editCoverFile)
+    if(problem)return onNotice('error',problem)
+    if(products.some(p=>p.id!==productId&&p.kiwiId===kiwiProduct.trim())||homeBanner.kiwiId===kiwiProduct.trim())
+      return onNotice('error','Este ID da Kiwify já está cadastrado em outro produto.')
+    setNotice(null)
     setBusyProductId(productId);
     try {
       await api.updateProduct(adminToken, productId, {
@@ -723,9 +731,9 @@ function ProductEditor({
 
                       <input
                         type="url"
-                        aria-label="Link da página de vendas" value={editSalesUrl}
+                        aria-label="Link da página de vendas obrigatório" required value={editSalesUrl}
                         onChange={(e) => setEditSalesUrl(e.target.value)}
-                        placeholder="Link da página de vendas (https://...)"
+                        placeholder="Link da página de vendas * (https://...)"
                         className="w-full h-10 px-3 rounded-xl border border-[#4A0D2E]/18 text-sm"
                       />
 
@@ -795,6 +803,20 @@ function ProductEditor({
       </div>
     })}
   </dialog>
+}
+
+function productProblem(name:string,id:string,sales:string,access:string,cover:File|null){
+  if(name.trim().length<2||name.trim().length>80)return 'O nome do produto deve ter de 2 a 80 caracteres.'
+  if(!id.trim()||id.trim().length>200)return 'Informe o ID do produto na Kiwify (até 200 caracteres).'
+  if(!sales.trim())return 'Preencha o link da página de vendas ou do checkout.'
+  for(const [label,value] of [['Link da página de vendas',sales],['Direcionamento após a compra',access]]){
+    if(!value.trim())continue
+    if(value.trim().length>600)return label+' excede 600 caracteres.'
+    try{if(['http:','https:'].includes(new URL(value.trim()).protocol))continue}catch{}
+    return label+' inválido. Use um endereço completo com https://.'
+  }
+  if(cover&&cover.size>6000000)return 'A capa excede 6 MB. Reduza o arquivo antes de enviar.'
+  return ''
 }
 
 function ShortDescription({value,onChange}:{value:string;onChange:(v:string)=>void}){

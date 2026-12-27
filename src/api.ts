@@ -10,11 +10,34 @@ import type {
 } from './types';
 
 async function requestJson<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const res = await fetch(url, options);
-  const data = await res.json().catch(() => ({}));
+  let res:Response;
+  try {res=await fetch(url,options)} catch(e){
+    if(e instanceof Error && e.name==='AbortError')throw e;
+    throw new Error('Falha de conexão. Verifique a internet e confira se os dados foram salvos antes de tentar novamente.');
+  }
+  const data = await res.json().catch(() => {
+    if(res.ok&&res.status!==204)throw new Error('Resposta inesperada do servidor. Atualize a página e confira os dados.');
+    return {};
+  });
   if (!res.ok) {
     if(res.status===401&&url.startsWith('/api/catalog')&&!new Headers(options.headers).has('Authorization'))window.dispatchEvent(new Event('client-expired'));
-    throw new Error(typeof data?.error === 'string' ? data.error : 'Não foi possível completar a operação.');
+    const reasons:Record<number,string>={
+      400:'O servidor recusou os dados enviados. Confira os campos e arquivos.',
+      401:url.startsWith('/api/admin/')?'Sessão expirada. Entre novamente no painel.':'Acesso não autorizado. Entre novamente.',
+      403:'Acesso negado. Confira as permissões da conta.',
+      404:'Registro ou endereço não encontrado. Atualize a página.',
+      409:'Os dados mudaram. Reabra o cadastro antes de salvar.',
+      413:'O envio ultrapassou o limite do servidor. Reduza o arquivo e tente novamente.',
+      429:'Muitas tentativas. Aguarde alguns minutos.',
+      500:'Erro interno no servidor. A gravação não foi confirmada.',
+      502:'Falha na comunicação com o servidor. Tente novamente.',
+      503:'Serviço temporariamente indisponível. Aguarde e tente novamente.',
+      504:'O servidor demorou para responder. Confira se as alterações foram salvas.'
+    };
+    if(typeof data?.error==='string'&&data.error.trim())throw new Error(data.error);
+    const ref=res.headers.get('x-vercel-id')?.slice(0,80)
+    throw new Error((reasons[res.status]||'O servidor recusou a solicitação sem informar o motivo.')+' (HTTP '+res.status+')'+(ref?' Referência '+ref:''));
+
   }
   return data as T;
 }
@@ -360,8 +383,8 @@ export const api = {
     if (payload.cover) form.append('cover', payload.cover);
     return requestJson(`/api/admin/products/${encodeURIComponent(id)}`, {
       method: 'PATCH',
-      headers: { Authorization: `Bearer ${token}` },
-      body: form,
+      headers: { Authorization: `Bearer ${token}`, ...(!payload.cover?{'Content-Type':'application/json'}:{}) },
+      body: payload.cover?form:JSON.stringify(Object.fromEntries(form.entries())),
     });
   },
 
