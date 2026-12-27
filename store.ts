@@ -371,7 +371,7 @@ export async function customerCatalog(email:string){
     (select json_agg(s.data order by s.data->>'createdAt' desc,s.id) from colae.stickers s where ${visibleStickers()}) as stickers,
     (select json_object_agg(id,copies) from colae.sticker_stats) as counts,
     (select json_agg(json_build_object('id',p.id,'title',p.data->>'title','description',p.data->>'description',
-      'tiny',(select encode(t.content,'base64') from colae.thumbnails t where t.filename='tiny-v1:'||(p.data->>'coverFilename')),'coverUrl',p.data->>'coverUrl','salesUrl',p.data->>'salesUrl','priceLabel',p.data->>'priceLabel',
+      'tiny',(select encode(t.content,'base64') from colae.thumbnails t where t.filename='tiny-v1:'||(p.data->>'coverFilename')),'coverUrl',p.data->>'coverUrl','salesUrl',p.data->>'salesUrl','postCta',p.data->>'postCta','videoFile',p.data->>'videoFile','priceLabel',p.data->>'priceLabel',
       'accessType',p.data->>'accessType','linkedCategoryId',p.data->>'linkedCategoryId','order',p.data->'order',
       'unlocked',a.client_id is not null,'accessUrl',d.url) order by (p.data->>'order')::int)
       from colae.products p left join colae.product_access a on a.product_id=p.id
@@ -468,4 +468,21 @@ export async function smallPreview(id:string,category:boolean,token:string,admin
   const result=category?await mosaic(sources):await sharp(await miniPng(sources[0])).webp({quality:82}).toBuffer();
   await saveThumb(row.key,result).catch(()=>{});
   return result;
+}
+
+export async function promoUpload(jwt:string,file:string){
+  const headers={apikey:publicKey,Authorization:'Bearer '+jwt,'Content-Type':'application/json'}
+  const bucket='colae-promo'
+  const check=await fetch(storage+'/bucket/'+bucket,{headers})
+  if(!check.ok){
+    const created=await fetch(storage+'/bucket',{method:'POST',headers,body:JSON.stringify({
+      id:bucket,name:bucket,public:true,file_size_limit:50000000,allowed_mime_types:['video/mp4']
+    })})
+    if(!created.ok && !(await fetch(storage+'/bucket/'+bucket,{headers})).ok) throw Error('bucket')
+  }
+  const sign=await fetch(storage+'/object/upload/sign/'+bucket+'/'+file,{method:'POST',headers,body:'{}'})
+  if(!sign.ok)throw Error('upload')
+  const {url}=await sign.json()
+  if(!url.startsWith('/object/upload/sign/'+bucket+'/'+file+'?'))throw Error('signature')
+  return {file,url:storage+url,apikey:publicKey}
 }

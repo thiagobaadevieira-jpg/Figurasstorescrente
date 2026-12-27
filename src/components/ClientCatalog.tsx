@@ -617,7 +617,7 @@ export function ClientCatalog({
                           </span>
                         )}
                         {product.description && <CardDescription text={product.description} overlay={!!product.coverUrl} />}
-                        <CardControls unlocked={isUnlocked} label={isUnlocked ? 'Abrir produto' : 'Liberar acesso'} />
+                        <CardControls unlocked={isUnlocked} label={isUnlocked ? (product.postCta || 'Acessar Pack') : 'Liberar acesso'} />
                       </span>
                     );
 
@@ -645,6 +645,9 @@ export function ClientCatalog({
                       <PackButton key={product.id} product={product.id} title={product.title} email={clientEmail}
                         token={adminToken||undefined} styleClass={cardClasses}>{cardInner}</PackButton>
                     );
+                    if(!isUnlocked && safeSalesHref && product.videoFile && /^[a-f0-9-]{36}\.mp4$/.test(product.videoFile)){
+                      return <PromoCard key={product.id} file={product.videoFile} title={product.title} checkout={safeSalesHref} classes={cardClasses}>{cardInner}</PromoCard>
+                    }
                     const targetHref = isUnlocked ? safeAccessHref || safeSalesHref : safeSalesHref;
                     if (targetHref) {
                       return (
@@ -1307,4 +1310,26 @@ function MiniSticker({sticker}:{sticker:Sticker}){
   if(failed||!sticker.imageUrl?.startsWith('/uploads/'))return <StickerPreview sticker={sticker}/>;
   return <img src={sticker.imageUrl.replace('/uploads/','/preview/mini/')} alt="" draggable={false}
     decoding="async" onError={()=>setFailed(true)} className="w-full h-full object-contain"/>;
+}
+
+function PromoCard({file,title,checkout,classes,children}:{file:string;title:string;checkout:string;classes:string;children:React.ReactNode}){
+  const dialog=useRef<HTMLDialogElement>(null)
+  const [open,setOpen]=useState(false)
+  const [failed,setFailed]=useState(false)
+  return <>
+    <button type="button" className={classes} aria-haspopup="dialog" onClick={()=>{
+      setFailed(false)
+      setOpen(true)
+      dialog.current?.showModal()
+    }}>{children}</button>
+    <dialog ref={dialog} aria-label={title} onClose={()=>setOpen(false)}
+      className="m-auto rounded-2xl bg-[#26051a] text-white backdrop:bg-black/75 w-[min(92vw,400px,48dvh)] p-0">
+      <button type="button" aria-label="Fechar" onClick={()=>dialog.current?.close()} className="absolute z-10 top-2 right-2 rounded-full bg-black/70 size-10 text-2xl">×</button>
+      {open && (failed?<p className="px-4 py-16 text-center">Vídeo indisponível. Você pode continuar para a página de compra.</p>:
+        <video className="aspect-[9/16] w-full object-contain bg-black" autoPlay playsInline controls onError={()=>setFailed(true)}
+          src={'https://gahyugxpiquwjldfyail.supabase.co/storage/v1/object/public/colae-promo/'+file}/>)}
+      <a href={checkout} target="_blank" rel="noopener noreferrer" onClick={()=>dialog.current?.close()}
+        className="flex items-center justify-center gap-2 m-3 p-3 rounded-xl bg-[#F9412E] hover:bg-[#E13220] font-bold">Comprar agora <ArrowRight size={18}/></a>
+    </dialog>
+  </>
 }

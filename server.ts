@@ -2,7 +2,7 @@ import {optimizeCover} from './cover.js';
 import {loginAllowed,signInClient,endClientSession,sessionEmail,publicSummary,customerCatalog,copyOne,mediaBytes,homeCover,smallPreview} from './store.js';
 import {registerKiwi,simulateKiwi} from './kiwify.js';
 import {parseSale,decide} from './cakto.js';
-import {addPng,packFiles,removePng,ownedProducts,logReceipt,receipts,integration,saveIntegration,recordSale} from './store.js';
+import {promoUpload,addPng,packFiles,removePng,ownedProducts,logReceipt,receipts,integration,saveIntegration,recordSale} from './store.js';
 import {setupFactor,confirmFactor,reserveStickerIds,previewOnly,verifyAdmin,signOut,syncMedia,authenticate, persist, readStore, orderState} from './store.js';
 import sharp from 'sharp';
 import crypto from 'crypto';
@@ -74,6 +74,8 @@ interface ProductRecord {
   priceLabel: string;
   coverUrl: string | null;
   coverFilename?: string | null;
+  postCta?: string;
+  videoFile?: string;
   salesUrl: string;
   accessType: 'link' | 'category';
   accessUrl: string;
@@ -655,6 +657,11 @@ export async function startServer() {
       res.json({ok:true});
     } catch {res.sendStatus(503);}
   });
+  const promoName=(v:unknown)=>typeof v==='string'&&/^[a-f0-9-]{36}\.mp4$/.test(v)?v:'';
+  app.post('/api/admin/promo-upload',requireAdmin,async(req,res)=>{
+    try{res.set('Cache-Control','no-store').json(await promoUpload(res.locals.admin.jwt,crypto.randomUUID()+'.mp4'))}
+    catch{res.sendStatus(503)}
+  });
   const pngUpload=multer({storage:multer.memoryStorage(),limits:{fileSize:4194304,files:1}});
   app.post('/api/admin/pack/:product',requireAdmin,(req,res)=>{
     if(!live())return res.sendStatus(403);
@@ -878,7 +885,7 @@ export async function startServer() {
           description: p.description,
           priceLabel: p.priceLabel,
           coverUrl: p.coverUrl,
-          salesUrl: p.salesUrl,
+          salesUrl: p.salesUrl, videoFile:p.videoFile, postCta:p.postCta,
           accessType: p.accessType,
           accessUrl: unlocked ? p.accessUrl : undefined,
           linkedCategoryId: p.linkedCategoryId,
@@ -1428,6 +1435,8 @@ export async function startServer() {
         webhookSecret: crypto.randomBytes(20).toString('hex'),
         unlockedEmails: [],
         kiwiId,
+        postCta:String(req.body.postCta||'').trim().slice(0,32),
+        videoFile:promoName(req.body.videoFile),
         active: true,
         order: maxOrder + 1,
         createdAt: now,
@@ -1469,6 +1478,8 @@ export async function startServer() {
       if (typeof req.body?.priceLabel === 'string') {
         product.priceLabel = req.body.priceLabel.trim().slice(0, 30);
       }
+      if(typeof req.body?.postCta==='string')product.postCta=req.body.postCta.trim().slice(0,32);
+      if(typeof req.body?.videoFile==='string')product.videoFile=promoName(req.body.videoFile);
       if (typeof req.body?.salesUrl === 'string') {
         const validSales = sanitizeExternalUrl(req.body.salesUrl);
         if (!validSales) {
@@ -1483,7 +1494,7 @@ export async function startServer() {
       if (typeof req.body?.accessUrl === 'string') {
         const trimmed = req.body.accessUrl.trim();
         if (!trimmed) {
-          res.status(400).json({error:'Informe o link de entrega.'});return;
+          product.accessUrl='';
         } else {
           const validAccess = sanitizeExternalUrl(trimmed);
           if (!validAccess) {

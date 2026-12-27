@@ -74,6 +74,8 @@ export function AdminHomeProducts({
   const [priceLabel, setPriceLabel] = useState('');
   const [salesUrl, setSalesUrl] = useState('');
   const [accessType, setAccessType] = useState<'link' | 'category'>('link');
+  const [promo,setPromo]=useState<Promo>(emptyPromo);
+  const [editingPromo,setEditingPromo]=useState<Promo>(emptyPromo);
   const [accessUrl, setAccessUrl] = useState('');
   const [linkedCategoryId, setLinkedCategoryId] = useState(categories[0]?.id || '');
   const [coverFile, setCoverFile] = useState<File | null>(null);
@@ -206,6 +208,8 @@ export function AdminHomeProducts({
         description: description.trim(),
         priceLabel: priceLabel.trim(),
         salesUrl: salesUrl.trim(),
+        accessUrl:accessUrl.trim(),
+        ...await preparePromo(promo,adminToken),
         accessType,
         kiwiId:kiwiProduct.trim(),
         linkedCategoryId: accessType === 'category' ? linkedCategoryId : null,
@@ -228,7 +232,7 @@ export function AdminHomeProducts({
       setDescription('');
       setPriceLabel('');
       setSalesUrl('');
-      setAccessUrl('');
+      setAccessUrl('');setPromo(emptyPromo);
       setCoverFile(null);
       if (coverPreview) {
         URL.revokeObjectURL(coverPreview);
@@ -253,7 +257,8 @@ export function AdminHomeProducts({
     setEditPrice(p.priceLabel);
     setEditSalesUrl(p.salesUrl);
     setEditAccessType(p.accessType);
-    setEditAccessUrl(p.accessUrl);
+    setEditAccessUrl(p.accessUrl||'');
+    setEditingPromo({cta:p.postCta||'Acessar Pack',existing:p.videoFile||''});
     setEditLinkedCatId(p.linkedCategoryId || categories[0]?.id || '');
     setEditCoverFile(null);
   }
@@ -267,7 +272,8 @@ export function AdminHomeProducts({
         priceLabel: editPrice.trim(),
         salesUrl: editSalesUrl.trim(),
         accessType: editAccessType,
-        accessUrl: editAccessUrl.trim()||undefined,
+        accessUrl: editAccessUrl.trim(),
+        ...await preparePromo(editingPromo,adminToken),
         linkedCategoryId: editAccessType === 'category' ? editLinkedCatId : null,
         cover: editCoverFile,
       });
@@ -559,7 +565,8 @@ export function AdminHomeProducts({
                 />
               </div>
 
-              <label className="block text-sm font-semibold">Arquivos do pack
+              <PromoFields value={promo} change={setPromo} link={accessUrl} setLink={setAccessUrl}/>
+              <label className="block text-sm font-semibold">Arquivos do pack (opcional)
                 <input key={creatingProduct?'upload':'idle'} type="file" multiple accept="image/png" disabled={creatingProduct}
                   onChange={e=>setPackFiles(Array.from(e.target.files??[]))} className="block mt-2 w-full border rounded-xl p-3 file:bg-[#F9412E] file:text-white file:px-4 file:py-2 file:rounded-xl file:mr-2 file:cursor-pointer"/>
                 <span className="text-xs font-normal">Selecione vários PNGs de até 4 MB cada ou adicione depois. {packFiles.length} selecionado(s).</span>
@@ -578,7 +585,7 @@ export function AdminHomeProducts({
           <div className="pt-1 flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-[#7A6671] inline-flex items-center gap-1.5">
               <Webhook className="w-3.5 h-3.5 text-[#F9412E]" />
-              <span>Após salvar, confira os PNGs, configure o webhook exclusivo e clique em Exibir na Home.</span>
+              <span>Após salvar, confira a entrega, configure o webhook exclusivo e clique em Exibir na Home.</span>
             </p>
             <button
               type="submit"
@@ -671,7 +678,7 @@ export function AdminHomeProducts({
                       <CoverDetails url={product.coverUrl} info={product.coverInfo}/>
                       <CoverDetails file={editCoverFile}/>
                       <p className="text-sm font-semibold">Trocar capa do produto · Arte sugerida 1000 × 1200 px · Conversão para WebP a 80%, até 1000 px de altura</p>
-                      {editAccessUrl && <input type="url" value={editAccessUrl} onChange={e=>setEditAccessUrl(e.target.value)}/>}
+                      <PromoFields value={editingPromo} change={setEditingPromo} link={editAccessUrl} setLink={setEditAccessUrl}/>
                       <div className="flex flex-wrap items-center gap-3">
                         <input
                           type="file"
@@ -937,4 +944,42 @@ function CoverDetails({url,info,file}:{url?:string|null;info?:string;file?:File|
   return <p aria-live="polite" className="text-xs text-[#4A0D2E] rounded-lg bg-[#FCF6F8] px-3 py-2">
     <strong>{file?'Arquivo selecionado':'Capa salva'}</strong> · {(!file&&info)||details||'Verificando…'}
   </p>
+}
+
+type Promo={cta:string;existing:string;file?:File}
+const emptyPromo:Promo={cta:'Acessar Pack',existing:''}
+
+async function preparePromo(value:Promo,token:string){
+  const postCta=value.cta.trim()||'Acessar Pack'
+  const file=value.file
+  if(!file)return {postCta,videoFile:value.existing}
+  if(file.type!=='video/mp4'||!file.size||file.size>50000000)throw Error('Selecione um vídeo MP4 de até 50 MB.')
+  const r=await fetch('/api/admin/promo-upload',{method:'POST',headers:{Authorization:'Bearer '+token}})
+  if(!r.ok)throw Error('Não foi possível iniciar o envio do vídeo.')
+  const upload=await r.json()
+  const sent=await fetch(upload.url,{method:'PUT',headers:{apikey:upload.apikey,'Content-Type':'video/mp4','x-upsert':'false'},body:file})
+  if(!sent.ok)throw Error('Falha no envio do vídeo. Tente novamente.')
+  return {postCta,videoFile:upload.file as string}
+}
+
+function PromoFields({value,change,link,setLink}:{value:Promo;change:(next:Promo)=>void;link:string;setLink:(url:string)=>void}){
+  return <div className="grid gap-3 text-sm col-span-full min-w-0">
+    <label className="grid gap-1 font-semibold">Vídeo de venda (opcional)
+      <span className="text-xs font-normal">Stories 9:16 · MP4 até 50 MB · Vídeo público. Sem vídeo, o botão abre a página de compra.</span>
+      <input type="file" accept="video/mp4" className="sr-only" onChange={e=>{
+        const file=e.target.files?.[0]
+        if(file)change({...value,file})
+        e.target.value=''
+      }}/>
+      <span className="border rounded-xl p-3 cursor-pointer text-center break-all focus-within:ring">{value.file?.name||(value.existing?'Vídeo cadastrado · Trocar vídeo':'Escolher vídeo')}</span>
+    </label>
+    {(value.existing||value.file)&&<button type="button" className="text-red-700 justify-self-start" onClick={()=>change({...value,file:undefined,existing:''})}>Remover vídeo</button>}
+    <label className="grid gap-1">CTA após a compra
+      <input className="border rounded-xl p-3 min-w-0" maxLength={32} value={value.cta} placeholder="Acessar Pack" onChange={e=>change({...value,cta:e.target.value})}/>
+    </label>
+    <label className="grid gap-1">Direcionamento após a compra
+      <input className="border rounded-xl p-3 min-w-0" type="url" value={link} placeholder="https://www.canva.com/..." onChange={e=>setLink(e.target.value)}/>
+      <span className="text-xs">Com o link, o botão abre o conteúdo diretamente. Deixe em branco para entregar os PNGs.</span>
+    </label>
+  </div>
 }

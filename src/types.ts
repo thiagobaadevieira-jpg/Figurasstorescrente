@@ -61,6 +61,8 @@ export interface StoreProduct {
   description: string;
   priceLabel: string;
   coverUrl: string | null;
+  postCta?: string;
+  videoFile?: string;
   salesUrl: string;
   accessType: 'link' | 'category';
   accessUrl: string;
@@ -80,6 +82,8 @@ export interface ClientProduct {
   description: string;
   priceLabel: string;
   coverUrl: string | null;
+  postCta?: string;
+  videoFile?: string;
   salesUrl: string;
   accessType: 'link' | 'category';
   accessUrl?: string;

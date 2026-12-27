@@ -295,6 +295,8 @@ export const api = {
       priceLabel: string;
       salesUrl: string;
       accessType: 'link' | 'category';
+      videoFile?: string;
+      postCta?: string;
       accessUrl?: string;
       linkedCategoryId?: string | null;
       cover?: File | null;
@@ -307,6 +309,8 @@ export const api = {
     if(payload.kiwiId)form.append('kiwiId',payload.kiwiId);
     form.append('salesUrl', payload.salesUrl);
     form.append('accessType', payload.accessType);
+    if(payload.videoFile!==undefined)form.append('videoFile',payload.videoFile);
+    if(payload.postCta!==undefined)form.append('postCta',payload.postCta);
     if (payload.accessUrl) form.append('accessUrl', payload.accessUrl);
     if (payload.linkedCategoryId) form.append('linkedCategoryId', payload.linkedCategoryId);
     if (payload.cover) form.append('cover', payload.cover);
@@ -326,6 +330,8 @@ export const api = {
       priceLabel?: string;
       salesUrl?: string;
       accessType?: 'link' | 'category';
+      videoFile?: string;
+      postCta?: string;
       accessUrl?: string;
       linkedCategoryId?: string | null;
       active?: boolean;
@@ -339,6 +345,8 @@ export const api = {
     if (payload.priceLabel !== undefined) form.append('priceLabel', payload.priceLabel);
     if (payload.salesUrl !== undefined) form.append('salesUrl', payload.salesUrl);
     if (payload.accessType !== undefined) form.append('accessType', payload.accessType);
+    if(payload.videoFile!==undefined)form.append('videoFile',payload.videoFile);
+    if(payload.postCta!==undefined)form.append('postCta',payload.postCta);
     if (payload.accessUrl !== undefined) form.append('accessUrl', payload.accessUrl);
     if (payload.linkedCategoryId !== undefined) {
       form.append('linkedCategoryId', payload.linkedCategoryId || '');

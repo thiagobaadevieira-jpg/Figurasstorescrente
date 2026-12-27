@@ -1,0 +1,4 @@
+create policy colae_promo_create on storage.buckets for insert to authenticated with check (id='colae-promo' and public and (select auth.uid())='83be1be2-729c-4d7d-8b4b-2681dca8cad8'::uuid);
+create policy colae_promo_read on storage.buckets for select to authenticated using (id='colae-promo' and (select auth.uid())='83be1be2-729c-4d7d-8b4b-2681dca8cad8'::uuid);
+create policy colae_promo_upload on storage.objects for insert to authenticated with check (bucket_id='colae-promo' and name ~ '^[a-f0-9-]{36}[.]mp4$' and (select auth.uid())='83be1be2-729c-4d7d-8b4b-2681dca8cad8'::uuid);
+create policy colae_promo_check on storage.objects for select to authenticated using (bucket_id='colae-promo' and (select auth.uid())='83be1be2-729c-4d7d-8b4b-2681dca8cad8'::uuid);
