@@ -1,3 +1,5 @@
+import {PhraseGallery} from './PhraseGallery';
+import {phraseProduct} from '../phraseProduct';
 import {GifGallery} from './GifGallery';
 import {gifProduct} from '../gifProduct';
 import {PackButton} from './PackFiles';
@@ -10,7 +12,7 @@ import {
   ChevronRight,
   CircleHelp,
   Copy,
-  Flame,
+
   Heart,
   Home,
   LayoutGrid,
@@ -48,7 +50,7 @@ interface ClientCatalogProps {
   onOpenAdmin: () => void;
 }
 
-type ClientTab = 'gifs' | 'home' | 'categories' | 'newest' | 'favorites' | 'guide';
+type ClientTab = 'phrases' | 'gifs' | 'home' | 'categories' | 'favorites' | 'guide';
 
 interface ToastState {
   sticker: Sticker;
@@ -292,24 +294,7 @@ export function ClientCatalog({
       .slice(0, 3);
   }, [categories, stickersByCategory]);
 
-  const newestStickers = useMemo(() => {
-    return [...stickers].sort((a, b) => {
-      const timeDiff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-      if (timeDiff !== 0) return timeDiff;
-      if (a.kind !== b.kind) return a.kind === 'upload' ? -1 : 1;
-      return 0;
-    }).slice(0, 30);
-  }, [stickers]);
-
   const displayedStickers = useMemo(() => {
-    if (activeTab === 'newest') {
-      if (!normalizedQuery) return newestStickers;
-      return newestStickers.filter(
-        (s) =>
-          s.title.toLowerCase().includes(normalizedQuery) ||
-          (categoryNameMap.get(s.categoryId) || '').toLowerCase().includes(normalizedQuery),
-      );
-    }
     if (activeTab === 'favorites') {
       const favSet = new Set(favorites);
       return stickers.filter(
@@ -331,7 +316,7 @@ export function ClientCatalog({
     activeTab,
     categoryNameMap,
     favorites,
-    newestStickers,
+
     normalizedQuery,
     selectedCategoryId,
     stickers,
@@ -471,21 +456,7 @@ export function ClientCatalog({
             >
               Categorias
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('newest');
-                setSelectedCategoryId(null);
-                setSearchQuery('');
-              }}
-              className={`py-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTab === 'newest'
-                  ? 'text-[#4A0D2E] font-semibold border-b-2 border-[#F9412E]'
-                  : 'text-[#6E5A65] hover:text-[#4A0D2E]'
-              }`}
-            >
-              Novidades
-            </button>
+            
             <button
               type="button"
               onClick={() => {
@@ -564,6 +535,8 @@ export function ClientCatalog({
               Entrar novamente
             </button>
           </div>
+        ) : activeTab === 'phrases' ? (
+          <PhraseGallery token={adminToken||undefined} back={()=>setActiveTab('home')}/>
         ) : activeTab === 'gifs' ? (
           <GifGallery token={adminToken||undefined} back={()=>setActiveTab('home')}/>
         ) : activeTab === 'home' ? (
@@ -579,7 +552,7 @@ export function ClientCatalog({
             </div>
 
             <section className="space-y-4">
-              <div className="grid grid-cols-2 lg:grid-cols-3 auto-rows-fr items-stretch gap-2.5 sm:gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 auto-rows-fr items-stretch gap-2.5 sm:gap-6">
               <button
                 type="button"
                 onClick={() => {
@@ -628,13 +601,14 @@ export function ClientCatalog({
                           </span>
                         )}
                         {product.description && <CardDescription text={product.description} overlay={!!product.coverUrl} />}
-                        <CardControls price={price} unlocked={isUnlocked} label={isUnlocked ? (product.id===gifProduct?'Abrir GIFs':product.postCta || 'Acessar Pack') : 'Liberar acesso'} />
+                        <CardControls price={price} unlocked={isUnlocked} label={isUnlocked ? (product.id===phraseProduct?'Acessar frases':product.id===gifProduct?'Abrir GIFs':product.postCta || 'Acessar Pack') : 'Liberar acesso'} />
                       </span>
                     );
 
                     const cardClasses =
                       'group w-full min-w-0 self-stretch text-center rounded-xl sm:rounded-3xl bg-[#2C081C] border border-[#4A0D2E]/10 hover:border-[#F9412E]/55 transition-colors duration-200 overflow-hidden flex flex-col cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E]';
 
+                    if(isUnlocked&&product.id===phraseProduct)return <button type="button" key={product.id} className={cardClasses} onClick={()=>{setActiveTab('phrases');window.scrollTo(0,0)}}>{cardInner}</button>
                     if(isUnlocked&&product.id===gifProduct)return <button type="button" key={product.id} className={cardClasses} onClick={()=>{setActiveTab('gifs');window.scrollTo(0,0)}}>{cardInner}</button>
                     if (isUnlocked && product.accessType === 'category' && product.linkedCategoryId) {
                       return (
@@ -747,49 +721,6 @@ export function ClientCatalog({
                 <span>Voltar para as categorias</span>
               </button>
             </div>
-          </div>
-        ) : activeTab === 'newest' ? (
-          /* Novidades View — Latest PNG stickers sorted newest-first */
-          <div className="space-y-6">
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-              <div>
-                <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[#4A0D2E]">
-                  Novidades
-                </h1>
-                <p className="mt-1 text-sm text-[#6E5A65] tabular-nums">
-                  {displayedStickers.length}{' '}
-                  {displayedStickers.length === 1 ? 'figurinha recente' : 'figurinhas recentes'} · Recém-adicionadas prontas para copiar
-                </p>
-              </div>
-
-            </div>
-
-            <div className="sticky top-[52px] md:top-16 z-20 flex flex-col items-start gap-2 bg-[#FCFBF9] py-2">
-              <div className="relative w-full">
-                <Search className="w-4 h-4 text-[#8E7784] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Buscar nas novidades..."
-                  className="w-full h-10 pl-10 pr-3 rounded-xl bg-white border border-[#4A0D2E]/14 text-sm text-[#2C081C] placeholder:text-[#9E8B95] focus:outline-none focus:border-[#F9412E]"
-                />
-              </div>
-
-            </div>
-
-            {displayedStickers.length === 0 ? (
-              <div className="py-16 text-center rounded-2xl bg-white border border-[#4A0D2E]/10 px-6">
-                <p className="font-display font-bold text-lg text-[#4A0D2E]">
-                  Nenhuma novidade encontrada
-                </p>
-                <p className="mt-1.5 text-sm text-[#6E5A65]">
-                  Tente outro termo ou explore todas as categorias.
-                </p>
-              </div>
-            ) : (
-              renderStickerGrid(displayedStickers, true)
-            )}
           </div>
         ) : activeTab === 'favorites' ? (
           /* Favorites View */
@@ -1095,7 +1026,7 @@ export function ClientCatalog({
         aria-label="Navegação principal"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#4A0D2E]/10 pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="grid grid-cols-5 h-[60px] items-center">
+        <div className="grid grid-cols-4 h-[60px] items-center">
           <button
             type="button"
             onClick={() => {
@@ -1110,7 +1041,7 @@ export function ClientCatalog({
                 : 'text-[#7A6671] active:text-[#4A0D2E]'
             }`}
           >
-            <Home className="w-[20px] h-[20px]" strokeWidth={activeTab === 'home' ? 2.3 : 1.8} />
+            <Home className="w-[26px] h-[26px]" strokeWidth={activeTab === 'home' ? 2.3 : 1.8} />
             <span className={`text-[10px] leading-none whitespace-nowrap ${activeTab === 'home' ? 'font-bold' : 'font-medium'}`}>
               Home
             </span>
@@ -1129,31 +1060,13 @@ export function ClientCatalog({
                 : 'text-[#7A6671] active:text-[#4A0D2E]'
             }`}
           >
-            <LayoutGrid className="w-[20px] h-[20px]" strokeWidth={activeTab === 'categories' ? 2.3 : 1.8} />
+            <LayoutGrid className="w-[26px] h-[26px]" strokeWidth={activeTab === 'categories' ? 2.3 : 1.8} />
             <span className={`text-[10px] leading-none whitespace-nowrap ${activeTab === 'categories' ? 'font-bold' : 'font-medium'}`}>
               Categorias
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('newest');
-              setSelectedCategoryId(null);
-              setSearchQuery('');
-            }}
-            aria-current={activeTab === 'newest' ? 'page' : undefined}
-            className={`h-full min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-              activeTab === 'newest'
-                ? 'text-[#F9412E]'
-                : 'text-[#7A6671] active:text-[#4A0D2E]'
-            }`}
-          >
-            <Flame className="w-[20px] h-[20px]" strokeWidth={activeTab === 'newest' ? 2.3 : 1.8} />
-            <span className={`text-[10px] leading-none whitespace-nowrap ${activeTab === 'newest' ? 'font-bold' : 'font-medium'}`}>
-              Novidades
-            </span>
-          </button>
+          
 
           <button
             type="button"
@@ -1169,7 +1082,7 @@ export function ClientCatalog({
             }`}
           >
             <Heart
-              className={`w-[20px] h-[20px] ${activeTab === 'favorites' ? 'fill-current' : ''}`}
+              className={`w-[26px] h-[26px] ${activeTab === 'favorites' ? 'fill-current' : ''}`}
               strokeWidth={activeTab === 'favorites' ? 2.2 : 1.8}
             />
             <span className={`text-[10px] leading-none whitespace-nowrap ${activeTab === 'favorites' ? 'font-bold' : 'font-medium'}`}>
@@ -1190,7 +1103,7 @@ export function ClientCatalog({
                 : 'text-[#7A6671] active:text-[#4A0D2E]'
             }`}
           >
-            <CircleHelp className="w-[20px] h-[20px]" strokeWidth={activeTab === 'guide' ? 2.3 : 1.8} />
+            <CircleHelp className="w-[26px] h-[26px]" strokeWidth={activeTab === 'guide' ? 2.3 : 1.8} />
             <span className={`text-[10px] leading-none whitespace-nowrap ${activeTab === 'guide' ? 'font-bold' : 'font-medium'}`}>
               Como colar
             </span>

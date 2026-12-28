@@ -1,3 +1,4 @@
+import {phraseProduct} from '../phraseProduct';
 import {gifProduct} from '../gifProduct';
 import {PackFiles,uploadPngs} from './PackFiles';
 
@@ -738,7 +739,7 @@ function ProductEditor({
                         className="w-full h-10 px-3 rounded-xl border border-[#4A0D2E]/18 text-sm"
                       />
 
-                      <PromoFields gallery={product.id===gifProduct} value={editingPromo} change={setEditingPromo} link={editAccessUrl} setLink={setEditAccessUrl}/>
+                      <PromoFields phrases={product.id===phraseProduct} gallery={product.id===gifProduct} value={editingPromo} change={setEditingPromo} link={editAccessUrl} setLink={setEditAccessUrl}/>
                       <CoverDetails url={product.coverUrl} info={product.coverInfo}/>
                       <CoverDetails file={editCoverFile}/>
                       <p className="text-sm font-semibold">Trocar capa do produto · Arte sugerida 1000 × 1200 px · Conversão para WebP a 80%, até 1000 px de altura</p>
@@ -771,7 +772,7 @@ function ProductEditor({
                       </div>
                     </div>
 
-                      {product.id!==gifProduct && <PackFiles key={product.id} product={product.id} title={product.title} token={adminToken} />}
+                      {product.id!==phraseProduct && product.id!==gifProduct && <PackFiles key={product.id} product={product.id} title={product.title} token={adminToken} />}
                       <div>
                         {/* Unlocked Emails List */}
                         {product.unlockedEmails.length > 0 && (
@@ -924,7 +925,7 @@ async function preparePromo(value:Promo,token:string){
   return {postCta,videoFile:upload.file as string}
 }
 
-function PromoFields({value,change,link,setLink,gallery=false}:{gallery?:boolean;value:Promo;change:(next:Promo)=>void;link:string;setLink:(url:string)=>void}){
+function PromoFields({value,change,link,setLink,phrases=false,gallery=false}:{phrases?:boolean;gallery?:boolean;value:Promo;change:(next:Promo)=>void;link:string;setLink:(url:string)=>void}){
   return <div className="grid gap-3 text-sm col-span-full min-w-0">
     <label className="grid gap-1 font-semibold">Vídeo de venda (opcional)
       <span className="text-xs font-normal">Stories 9:16 · MP4 até 50 MB · Vídeo público. Sem vídeo, o botão abre a página de compra.</span>
@@ -936,7 +937,7 @@ function PromoFields({value,change,link,setLink,gallery=false}:{gallery?:boolean
       <span className="border rounded-xl p-3 cursor-pointer text-center break-all focus-within:ring">{value.file?.name||(value.existing?'Vídeo cadastrado · Trocar vídeo':'Escolher vídeo')}</span>
     </label>
     {(value.existing||value.file)&&<button type="button" className="text-red-700 justify-self-start" onClick={()=>change({...value,file:undefined,existing:''})}>Remover vídeo</button>}
-    {gallery?<p className="bg-[#FFF4EF] p-3 rounded-xl">Após a compra, o botão “Abrir GIFs” abre a galeria. Gerencie os arquivos no menu GIFs.</p>:<>
+    {phrases?<p>Após a compra, o botão “Acessar frases” abre a galeria. Cadastre o conteúdo no menu Frases.</p>:gallery?<p className="bg-[#FFF4EF] p-3 rounded-xl">Após a compra, o botão “Abrir GIFs” abre a galeria. Gerencie os arquivos no menu GIFs.</p>:<>
     <label className="grid gap-1">CTA após a compra
       <input className="border rounded-xl p-3 min-w-0" maxLength={32} value={value.cta} placeholder="Acessar Pack" onChange={e=>change({...value,cta:e.target.value})}/>
     </label>

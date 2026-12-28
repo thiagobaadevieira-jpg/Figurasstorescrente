@@ -2,7 +2,7 @@ import {optimizeCover} from './cover.js';
 import {publicArtList,publicArt,loginAllowed,signInClient,endClientSession,sessionEmail,publicSummary,customerCatalog,copyOne,mediaBytes,homeCover,smallPreview} from './store.js';
 import {registerKiwi,simulateKiwi} from './kiwify.js';
 import {parseSale,decide} from './cakto.js';
-import {gifPage,gifBytes,addGif,deleteGif,clientAccess,promoUpload,addPng,packFiles,removePng,ownedProducts,logReceipt,receipts,integration,saveIntegration,recordSale} from './store.js';
+import {phraseClient,phrasePage,markPhrase,addPhrases,changePhrase,gifPage,gifBytes,addGif,deleteGif,clientAccess,promoUpload,addPng,packFiles,removePng,ownedProducts,logReceipt,receipts,integration,saveIntegration,recordSale} from './store.js';
 import {renewAdmin,setupFactor,confirmFactor,reserveStickerIds,previewOnly,verifyAdmin,signOut,syncMedia,authenticate, persist, readStore, orderState} from './store.js';
 import sharp from 'sharp';
 import crypto from 'crypto';
@@ -656,7 +656,7 @@ export async function startServer() {
       res.clearCookie('__Host-colae-client',cookieOptions);
       try{if(clientToken(req))await endClientSession(clientToken(req));res.sendStatus(204)}catch{res.sendStatus(503)}
     });
-    app.use(['/api/catalog','/api/gifs','/api/pack','/api/client/owned','/api/stickers'],async(req,res,next)=>{
+    app.use(['/api/catalog','/api/gifs','/api/phrases','/api/pack','/api/client/owned','/api/stickers'],async(req,res,next)=>{
       if(res.locals.admin)return next();
       try{
         const email=await sessionEmail(clientToken(req));
@@ -753,6 +753,41 @@ export async function startServer() {
     try{res.set('Cache-Control','no-store').json(await promoUpload(res.locals.admin.jwt,crypto.randomUUID()+'.mp4'))}
     catch{res.sendStatus(503)}
   });
+  const validPhraseId=(id:number)=>Number.isInteger(id)&&id>0&&id<=2147483647
+  app.get('/api/phrases',async(req,res)=>{
+    if(!live())return res.sendStatus(403)
+    const before=Number(req.query.before??2147483647)
+    if(!validPhraseId(before))return res.sendStatus(400)
+    try{
+      const client=res.locals.admin?null:await phraseClient(String(req.headers['x-client-email']||''))
+      if(client===undefined)return res.sendStatus(403)
+      res.set('Cache-Control','private, no-store').json(await phrasePage(client,before))
+    }catch{res.sendStatus(503)}
+  })
+  app.post('/api/phrases/:id/copy',async(req,res)=>{
+    if(!live()||res.locals.admin)return res.sendStatus(403)
+    const id=Number(req.params.id)
+    if(!validPhraseId(id))return res.sendStatus(400)
+    try{
+      const client=await phraseClient(String(req.headers['x-client-email']||''))
+      if(!client)return res.sendStatus(403)
+      await markPhrase(client,id)
+      res.sendStatus(204)
+    }catch{res.sendStatus(503)}
+  })
+  app.post('/api/admin/phrases',requireAdmin,async(req,res)=>{
+    if(!live())return res.sendStatus(403)
+    const lines=req.body?.lines
+    if(!Array.isArray(lines)||!lines.length||lines.length>100||lines.some(s=>typeof s!=='string'||!s.trim()||s.length>4000))return res.sendStatus(400)
+    try{await addPhrases(lines);res.sendStatus(204)}catch{res.sendStatus(503)}
+  })
+  app.route('/api/admin/phrases/:id').all(requireAdmin,async(req,res)=>{
+    if(!live())return res.sendStatus(403)
+    if(!['PATCH','DELETE'].includes(req.method))return res.sendStatus(405)
+    const id=Number(req.params.id),body=req.method==='DELETE'?null:req.body?.body
+    if(!validPhraseId(id)||(req.method==='PATCH'&&(typeof body!=='string'||!body.trim()||body.length>4000)))return res.sendStatus(400)
+    try{res.sendStatus(await changePhrase(id,body)?204:404)}catch{res.sendStatus(503)}
+  })
   app.get('/api/gifs',async(req,res)=>{
     if(!live())return res.sendStatus(403)
     const before=Number(req.query.before??2147483647)

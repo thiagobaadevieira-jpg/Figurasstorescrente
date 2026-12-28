@@ -1,3 +1,4 @@
+import {phraseProduct} from './src/phraseProduct.js'
 import postgres from 'postgres'
 import dotenv from 'dotenv'
 import fs from 'node:fs'
@@ -649,4 +650,33 @@ export async function deleteGif(id:number,jwt:string){
   await eraseGif(row.filename,jwt)
   await sql`delete from colae.gif_library where product_id=${gifProduct} and id=${id}`
   return true
+}
+
+export async function phraseClient(email:string){
+  const [row]=await sql`select c.id from colae.product_access a join colae.clients c on c.id=a.client_id
+    join colae.products p on p.id=a.product_id where a.product_id=${phraseProduct} and c.email=${email}
+    and c.data->>'authorized'='true' and p.data->>'active'='true'`
+  return row?.id as string|undefined
+}
+export async function phrasePage(client:string|null,before:number){
+  const rows=await sql`select p.id,p.body,exists(select 1 from colae.phrase_copies x
+    where x.phrase_id=p.id and x.client_id=${client}) copied from colae.phrases p
+    where p.product_id=${phraseProduct} and p.id<${before} order by p.id desc limit 21`
+  return {items:rows.slice(0,20),next:rows.length>20?rows[19].id:null}
+}
+export async function markPhrase(client:string,id:number){
+  await sql`insert into colae.phrase_copies(client_id,phrase_id)
+    select ${client},id from colae.phrases where product_id=${phraseProduct} and id=${id}
+    on conflict do nothing`
+}
+export async function addPhrases(lines:string[]){
+  await sql`insert into colae.phrases(product_id,body)
+    select ${phraseProduct},entry from jsonb_array_elements_text(${JSON.stringify(lines)}::jsonb)
+    with ordinality as input(entry,ord) order by ord desc`
+}
+export async function changePhrase(id:number,body:string|null){
+  const rows=body===null
+    ?await sql`delete from colae.phrases where product_id=${phraseProduct} and id=${id} returning id`
+    :await sql`update colae.phrases set body=${body} where product_id=${phraseProduct} and id=${id} returning id`
+  return rows.length>0
 }

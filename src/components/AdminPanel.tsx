@@ -1,3 +1,5 @@
+import {PhraseGallery} from './PhraseGallery';
+import {Quote} from 'lucide-react';
 import {GifGallery} from './GifGallery';
 import {Film} from 'lucide-react';
 import {ClientAccess} from './ClientAccess';
@@ -42,7 +44,7 @@ interface AdminPanelProps {
   onPreviewAsClient: () => void;
 }
 
-type AdminSection = 'gifs' | 'products' | 'upload' | 'stickers' | 'categories' | 'clients' | 'settings';
+type AdminSection = 'phrases' | 'gifs' | 'products' | 'upload' | 'stickers' | 'categories' | 'clients' | 'settings';
 
 interface QueuedStickerFile {
   id: string;
@@ -612,8 +614,9 @@ export function AdminPanel({
   const navItems: { id: AdminSection; label: string; shortLabel: string; icon: typeof Upload }[] = [
     { id: 'products', label: 'Home & Produtos', shortLabel: 'Home', icon: Store },
     { id: 'upload', label: 'Subir figurinhas', shortLabel: 'Subir', icon: Upload },
-    { id: 'stickers', label: 'Figurinhas', shortLabel: 'Figurinhas', icon: Images },
+    { id: 'stickers', label: 'Figurinhas', shortLabel: 'Fig.', icon: Images },
     { id: 'categories', label: 'Categorias', shortLabel: 'Categorias', icon: FolderPlus },
+    { id:'phrases', label:'Frases', shortLabel:'Frases', icon:Quote },
     { id: 'gifs', label:'GIFs', shortLabel:'GIFs', icon:Film },
     { id: 'clients', label: 'Clientes (E-mails)', shortLabel: 'Clientes', icon: Users },
     { id: 'settings', label: 'Configurações', shortLabel: 'Ajustes', icon: Settings },
@@ -1366,6 +1369,8 @@ export function AdminPanel({
                 })}
               </div>
             </div>
+          ) : section === 'phrases' ? (
+            <PhraseGallery token={adminToken!} admin/>
           ) : section === 'gifs' ? (
             <GifGallery token={adminToken!} admin/>
           ) : section === 'clients' ? (
@@ -1587,7 +1592,7 @@ export function AdminPanel({
         aria-label="Navegação administrativa"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#4A0D2E]/10 pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="grid grid-cols-6 h-[60px] items-center">
+        <div className="grid grid-cols-7 h-[60px] items-center">
           {mobileNavItems.map((item) => {
             const Icon = item.icon;
             const active = section === item.id;
