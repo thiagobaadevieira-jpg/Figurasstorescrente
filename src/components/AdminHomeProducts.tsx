@@ -912,7 +912,7 @@ function CoverDetails({url,info,file}:{url?:string|null;info?:string;file?:File|
 type Promo={cta:string;existing:string;file?:File}
 const emptyPromo:Promo={cta:'Acessar Pack',existing:''}
 
-async function preparePromo(value:Promo,token:string){
+export async function preparePromo(value:Promo,token:string){
   const postCta=value.cta.trim()||'Acessar Pack'
   const file=value.file
   if(!file)return {postCta,videoFile:value.existing}

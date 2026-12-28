@@ -106,6 +106,7 @@ export interface DatabaseSchema {
 
   settings: {
     accessMode: 'open' | 'restricted';
+    guideVideo?: string;
     gridDarkness?: number;
     welcomeMessage: string;
   };
@@ -1503,6 +1504,11 @@ export async function startServer() {
   app.patch('/api/admin/settings', requireAdmin, (req, res) => {
     if (req.body?.accessMode === 'open' || req.body?.accessMode === 'restricted') {
       db.settings.accessMode = req.body.accessMode;
+    }
+    if (req.body?.guideVideo !== undefined) {
+      const file=promoName(req.body.guideVideo);
+      if(!file && req.body.guideVideo!=='')return res.status(400).json({error:'Arquivo de vídeo inválido.'});
+      db.settings.guideVideo=file;
     }
     if (Number.isInteger(req.body?.gridDarkness)) {
       db.settings.gridDarkness = Math.max(0, Math.min(100, req.body.gridDarkness));

@@ -373,7 +373,7 @@ export async function publicSummary(){
 }
 
 export async function customerCatalog(email:string){
-  const [row]=await sql`select jsonb_build_object('accessMode','restricted','welcomeMessage',data->>'welcomeMessage','gridDarkness',data->'gridDarkness') as settings,
+  const [row]=await sql`select jsonb_build_object('accessMode','restricted','welcomeMessage',data->>'welcomeMessage','guideVideo',data->>'guideVideo','gridDarkness',data->'gridDarkness') as settings,
     (select data from colae.banners where id='home') as banner,
     (select encode(t.content,'base64') from colae.banners b join colae.thumbnails t on t.filename='tiny-v1:'||(b.data->>'filename') where b.id='home') as tiny,
     (select json_agg(c.data order by (c.data->>'order')::int) from colae.categories c where ${visibleCategories()}) as categories,

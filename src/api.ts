@@ -275,7 +275,7 @@ export const api = {
 
   updateSettings(
     token: string,
-    payload: { gridDarkness?: number; accessMode?: 'open' | 'restricted'; welcomeMessage?: string; newPassword?: string },
+    payload: { guideVideo?: string; gridDarkness?: number; accessMode?: 'open' | 'restricted'; welcomeMessage?: string; newPassword?: string },
   ): Promise<{ ok: boolean; settings: AppSettings }> {
     return requestJson('/api/admin/settings', {
       method: 'PATCH',

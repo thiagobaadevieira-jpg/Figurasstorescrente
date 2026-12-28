@@ -1,3 +1,4 @@
+import {GuideDialog} from './GuideDialog';
 import {PhraseGallery} from './PhraseGallery';
 import {phraseProduct} from '../phraseProduct';
 import {GifGallery} from './GifGallery';
@@ -83,6 +84,8 @@ export function ClientCatalog({
   const [activeTab, setActiveTab] = useState<ClientTab>('home');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [guideVideo,setGuideVideo]=useState('')
+  const [showGuide,setShowGuide]=useState(false)
   const [gridDarkness, setGridDarkness] = useState(defaultGridDarkness);
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -124,6 +127,7 @@ export function ClientCatalog({
       .then((data) => {
         if (!active) return;
         setCategories(data.categories);
+        setGuideVideo(data.settings?.guideVideo||'')
         setGridDarkness(data.settings?.gridDarkness ?? defaultGridDarkness);
         setStickers(data.stickers);
         setHomeBanner(data.homeBanner || DEFAULT_HOME_BANNER);
@@ -474,7 +478,8 @@ export function ClientCatalog({
             <button
               type="button"
               onClick={() => {
-                setActiveTab('guide');
+                if(guideVideo){setShowGuide(true);return}
+              setActiveTab('guide');
                 setSelectedCategoryId(null);
               }}
               className={`py-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -933,6 +938,7 @@ export function ClientCatalog({
         )}
       </main>
 
+      {showGuide && guideVideo && <GuideDialog file={guideVideo} close={()=>setShowGuide(false)}/>}
       {preview && (
         <dialog
           ref={dialog}
@@ -1093,6 +1099,7 @@ export function ClientCatalog({
           <button
             type="button"
             onClick={() => {
+              if(guideVideo){setShowGuide(true);return}
               setActiveTab('guide');
               setSelectedCategoryId(null);
             }}

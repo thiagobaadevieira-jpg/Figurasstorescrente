@@ -40,6 +40,7 @@ export interface ClientAccess {
 }
 
 export interface AppSettings {
+  guideVideo?: string;
   gridDarkness?: number;
   /** 'open': any valid email can enter (and is logged); 'restricted': only authorized emails */
   accessMode: 'open' | 'restricted';

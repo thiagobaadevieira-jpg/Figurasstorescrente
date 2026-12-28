@@ -1,3 +1,5 @@
+import {GuideAdmin} from './GuideAdmin';
+import {CircleHelp} from 'lucide-react';
 import {PhraseGallery} from './PhraseGallery';
 import {Quote} from 'lucide-react';
 import {GifGallery} from './GifGallery';
@@ -44,7 +46,7 @@ interface AdminPanelProps {
   onPreviewAsClient: () => void;
 }
 
-type AdminSection = 'phrases' | 'gifs' | 'products' | 'upload' | 'stickers' | 'categories' | 'clients' | 'settings';
+type AdminSection = 'guide' | 'phrases' | 'gifs' | 'products' | 'upload' | 'stickers' | 'categories' | 'clients' | 'settings';
 
 interface QueuedStickerFile {
   id: string;
@@ -619,6 +621,7 @@ export function AdminPanel({
     { id:'phrases', label:'Frases', shortLabel:'Frases', icon:Quote },
     { id: 'gifs', label:'GIFs', shortLabel:'GIFs', icon:Film },
     { id: 'clients', label: 'Clientes (E-mails)', shortLabel: 'Clientes', icon: Users },
+    { id:'guide', label:'Como colar', shortLabel:'Como colar', icon:CircleHelp },
     { id: 'settings', label: 'Configurações', shortLabel: 'Ajustes', icon: Settings },
   ];
 
@@ -1369,6 +1372,9 @@ export function AdminPanel({
                 })}
               </div>
             </div>
+          ) : section === 'guide' ? (
+            <GuideAdmin token={adminToken!} file={overview.settings.guideVideo||''}
+              saved={file=>setOverview(old=>old?{...old,settings:{...old.settings,guideVideo:file}}:old)}/>
           ) : section === 'phrases' ? (
             <PhraseGallery token={adminToken!} admin/>
           ) : section === 'gifs' ? (
@@ -1592,7 +1598,7 @@ export function AdminPanel({
         aria-label="Navegação administrativa"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#4A0D2E]/10 pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="grid grid-cols-7 h-[60px] items-center">
+        <div className="grid grid-cols-8 h-[60px] items-center">
           {mobileNavItems.map((item) => {
             const Icon = item.icon;
             const active = section === item.id;
@@ -1607,8 +1613,8 @@ export function AdminPanel({
                 }`}
               >
                 <Icon className="w-[20px] h-[20px]" strokeWidth={active ? 2.3 : 1.8} />
-                <span className={`text-[10px] leading-none whitespace-nowrap ${active ? 'font-bold' : 'font-medium'}`}>
-                  {item.id==='categories'?'Categ.':item.shortLabel}
+                <span className={`text-[9px] min-[390px]:text-[10px] leading-none whitespace-nowrap ${active ? 'font-bold' : 'font-medium'}`}>
+                  {item.id==='categories'?'Categ.':item.id==='guide'?<>Como<br/>colar</>:item.shortLabel}
                 </span>
               </button>
             );
