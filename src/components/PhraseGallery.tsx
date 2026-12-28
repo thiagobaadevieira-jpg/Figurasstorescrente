@@ -25,6 +25,12 @@ export function PhraseGallery({admin=false,token,back}:{admin?:boolean;token?:st
   const [error,setError]=useState('')
   const [draft,setDraft]=useState('')
   const [edit,setEdit]=useState<Phrase|null>(null)
+  const [notice,setNotice]=useState(0)
+  useEffect(()=>{
+    if(!notice)return
+    const timer=window.setTimeout(()=>setNotice(0),1600)
+    return ()=>window.clearTimeout(timer)
+  },[notice])
   const end=useRef<HTMLDivElement>(null)
   const headers:Record<string,string>=token?{Authorization:'Bearer '+token}:{}
   useEffect(()=>{
@@ -53,7 +59,8 @@ export function PhraseGallery({admin=false,token,back}:{admin?:boolean;token?:st
   async function copy(p:Phrase){
     setError('')
     try{await navigator.clipboard.writeText(p.body)}
-    catch{return setError('Não foi possível copiar. Permita a cópia no navegador e tente de novo.')}
+    catch{setNotice(0);return setError('Não foi possível copiar. Permita a cópia no navegador e tente de novo.')}
+    setNotice(n=>n+1)
     if(p.copied)return
     if(!token){
       try{
@@ -100,20 +107,21 @@ export function PhraseGallery({admin=false,token,back}:{admin?:boolean;token?:st
       </label>
       <button className="rounded-xl bg-[#4A0D2E] text-white px-4 py-3" disabled={busy} onClick={()=>save('POST')}>Adicionar frases</button>
     </div>}
+    <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex justify-center">
+      {notice>0&&!error&&<span key={notice} className="rounded-full bg-emerald-800 px-5 py-2 font-semibold text-white shadow-lg">Copiado!</span>}
+    </div>
     {error&&<p role="alert" className="fixed top-20 left-4 right-4 z-50 bg-white shadow p-3 text-red-700" onClick={()=>setError('')}>{error}</p>}
-    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 auto-rows-[1px] gap-x-1.5 text-sm">
-      {items.map(p=><Tile key={p.id}>
-        {admin?<div className="rounded-xl p-3 border bg-white">
+    <div className={admin ? "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 auto-rows-[1px] gap-x-1.5 text-sm" : "flex flex-col gap-2 text-sm"}>
+      {items.map(p=>admin?<Tile key={p.id}><div className="rounded-xl p-3 border bg-white">
           {edit?.id===p.id?<><textarea className="w-full border p-1" rows={9} value={edit.body} maxLength={4000} disabled={busy} onChange={e=>setEdit({...edit,body:e.target.value})}/>
             <button className="mr-3 py-2" disabled={busy||!edit.body.trim()} onClick={()=>save('PATCH',edit)}>Salvar</button>
             <button disabled={busy} onClick={()=>setEdit(null)}>Cancelar</button></>:
             <><p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{p.body}</p>
             <button className="mr-3 py-2" disabled={busy} onClick={()=>setEdit(p)}>Editar</button>
             <button className="text-red-700" disabled={busy} onClick={()=>save('DELETE',p)}>Excluir</button></>}
-        </div>:<button type="button" onClick={()=>copy(p)} className="block w-full rounded-xl bg-white border border-[#EEE2E7] text-left p-3 whitespace-pre-wrap [overflow-wrap:anywhere] active:bg-rose-50">
+        </div></Tile>:<button key={p.id} type="button" onClick={()=>copy(p)} className="block w-full rounded-xl bg-white border border-[#EEE2E7] text-left p-3 whitespace-pre-wrap [overflow-wrap:anywhere] active:bg-rose-50">
           {p.copied&&<Check aria-label="Já copiada" className="float-right ml-1 text-green-600" size={18} strokeWidth={3}/>}{p.body}
-        </button>}
-      </Tile>)}
+        </button>)}
     </div>
     <div ref={end}>{failed?<button onClick={()=>refresh(n=>n+1)}>Falha ao carregar frases. Tentar novamente</button>:!items.length?'Nenhuma frase disponível.':null}</div>
   </section>
