@@ -771,7 +771,9 @@ export async function startServer() {
     try{
       const client=await phraseClient(String(req.headers['x-client-email']||''))
       if(!client)return res.sendStatus(403)
-      await markPhrase(client,id)
+      const part=req.body?.part
+      if(part!==undefined&&(!Number.isInteger(part)||part<0||part>20))return res.sendStatus(400)
+      await markPhrase(client,id,part)
       res.sendStatus(204)
     }catch{res.sendStatus(503)}
   })

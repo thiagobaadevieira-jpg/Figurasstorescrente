@@ -660,11 +660,21 @@ export async function phraseClient(email:string){
 }
 export async function phrasePage(client:string|null,before:number){
   const rows=await sql`select p.id,p.body,exists(select 1 from colae.phrase_copies x
-    where x.phrase_id=p.id and x.client_id=${client}) copied from colae.phrases p
+    where x.phrase_id=p.id and x.client_id=${client}) copied,
+    array(select pc.part::int from colae.phrase_part_copies pc
+      where pc.phrase_id=p.id and pc.client_id=${client}) as parts
+    from colae.phrases p
     where p.product_id=${phraseProduct} and p.id<${before} order by p.id desc limit 21`
   return {items:rows.slice(0,20),next:rows.length>20?rows[19].id:null}
 }
-export async function markPhrase(client:string,id:number){
+export async function markPhrase(client:string,id:number,part?:number){
+  if(part!==undefined){
+    await sql`insert into colae.phrase_part_copies(client_id,phrase_id,part)
+      select ${client},id,${part} from colae.phrases where product_id=${phraseProduct} and id=${id}
+      on conflict do nothing`
+    return
+  }
+  // Older tabs still copy the entire card.
   await sql`insert into colae.phrase_copies(client_id,phrase_id)
     select ${client},id from colae.phrases where product_id=${phraseProduct} and id=${id}
     on conflict do nothing`

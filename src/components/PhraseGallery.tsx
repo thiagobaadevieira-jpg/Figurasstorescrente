@@ -1,7 +1,28 @@
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react'
 import {Check,ArrowLeft} from 'lucide-react'
 
-type Phrase={id:number;body:string;copied:boolean}
+type Phrase={id:number;body:string;copied:boolean;parts?:number[]}
+function splitPhrase(body:string){
+  const inline=body.match(/^(?:\d+\.\s*)?\*?["“]?(.+?)["”]?\*?\s*[—–-]\s*Enquete\s*\((.+)\)\.?$/i)
+  if(inline){
+    const answers=inline[2].split(/\s+\/\s+/)
+    if(answers.length>=2&&answers.length<=20)return [inline[1],...answers]
+  }
+  const lines=body.split(/\r?\n/).map(line=>line.trim()).filter(Boolean)
+  const label=lines.findIndex(line=>/^enquete\s*:?$/i.test(line))
+  const bullet=/^(?:[•*-]|\d+[.)])\s+/
+  const start=label>0?label:lines.findIndex(line=>bullet.test(line))
+  if(start>0){
+    const answers=lines.slice(start+(label>0?1:0))
+    if(answers.length>=2&&answers.length<=20&&(label>0||answers.every(line=>bullet.test(line)))){
+      return [lines.slice(0,start).join('\n'),...answers.map(line=>line.replace(bullet,''))]
+    }
+  }
+  if(lines.length===2&&/^(Régua deslizante|Caixinha de perguntas|Arte divertida)/i.test(lines[1]))return lines
+  if(lines.length>=3&&lines.length<=21&&/[?:]$/.test(lines[0]))return lines
+  return [body]
+}
+
 function Tile({children}:{children:ReactNode}){
   const ref=useRef<HTMLDivElement>(null)
   useLayoutEffect(()=>{
@@ -56,19 +77,19 @@ export function PhraseGallery({admin=false,token,back}:{admin?:boolean;token?:st
     return ()=>observer.disconnect()
   },[next])
 
-  async function copy(p:Phrase){
+  async function copy(p:Phrase,part:number,text:string){
     setError('')
-    try{await navigator.clipboard.writeText(p.body)}
+    try{await navigator.clipboard.writeText(text)}
     catch{setNotice(0);return setError('Não foi possível copiar. Permita a cópia no navegador e tente de novo.')}
     setNotice(n=>n+1)
-    if(p.copied)return
+    if(p.copied||p.parts?.includes(part))return
     if(!token){
       try{
-        const r=await fetch('/api/phrases/'+p.id+'/copy',{method:'POST',keepalive:true})
+        const r=await fetch('/api/phrases/'+p.id+'/copy',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({part})})
         if(!r.ok)throw Error()
       }catch{return setError('Texto copiado. Toque novamente para salvar a marcação.')}
     }
-    setItems(old=>old.map(x=>x.id===p.id?{...x,copied:true}:x))
+    setItems(old=>old.map(x=>x.id===p.id?{...x,parts:[...(x.parts??[]),part]}:x))
   }
 
   async function save(method:'POST'|'PATCH'|'DELETE',p?:Phrase){
@@ -102,7 +123,7 @@ export function PhraseGallery({admin=false,token,back}:{admin?:boolean;token?:st
       {back&&<button aria-label="Voltar" onClick={back} className="p-2"><ArrowLeft/></button>}Frases
     </h2>
     {admin&&<div className="space-y-2">
-      <label>Separe as frases com uma linha em branco.
+      <label>Separe os cartões com uma linha em branco. Para enquetes, escreva a pergunta, depois “Enquete” e uma alternativa por linha.
         <textarea className="block w-full border rounded-xl p-3 mt-2" rows={6} disabled={busy} value={draft} onChange={e=>setDraft(e.target.value)}/>
       </label>
       <button className="rounded-xl bg-[#4A0D2E] text-white px-4 py-3" disabled={busy} onClick={()=>save('POST')}>Adicionar frases</button>
@@ -111,7 +132,7 @@ export function PhraseGallery({admin=false,token,back}:{admin?:boolean;token?:st
       {notice>0&&!error&&<span key={notice} className="rounded-full bg-emerald-800 px-5 py-2 font-semibold text-white shadow-lg">Copiado!</span>}
     </div>
     {error&&<p role="alert" className="fixed top-20 left-4 right-4 z-50 bg-white shadow p-3 text-red-700" onClick={()=>setError('')}>{error}</p>}
-    <div className={admin ? "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 auto-rows-[1px] gap-x-1.5 text-sm" : "flex flex-col gap-2 text-sm"}>
+    <div className={admin ? "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 auto-rows-[1px] gap-x-1.5 text-sm" : "flex flex-col gap-5 text-sm"}>
       {items.map(p=>admin?<Tile key={p.id}><div className="rounded-xl p-3 border bg-white">
           {edit?.id===p.id?<><textarea className="w-full border p-1" rows={9} value={edit.body} maxLength={4000} disabled={busy} onChange={e=>setEdit({...edit,body:e.target.value})}/>
             <button className="mr-3 py-2" disabled={busy||!edit.body.trim()} onClick={()=>save('PATCH',edit)}>Salvar</button>
@@ -119,9 +140,14 @@ export function PhraseGallery({admin=false,token,back}:{admin?:boolean;token?:st
             <><p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{p.body}</p>
             <button className="mr-3 py-2" disabled={busy} onClick={()=>setEdit(p)}>Editar</button>
             <button className="text-red-700" disabled={busy} onClick={()=>save('DELETE',p)}>Excluir</button></>}
-        </div></Tile>:<button key={p.id} type="button" onClick={()=>copy(p)} className="block w-full rounded-xl bg-white border border-[#EEE2E7] text-left p-3 whitespace-pre-wrap [overflow-wrap:anywhere] active:bg-rose-50">
-          {p.copied&&<Check aria-label="Já copiada" className="float-right ml-1 text-green-600" size={18} strokeWidth={3}/>}{p.body}
-        </button>)}
+        </div></Tile>:<article key={p.id} className="w-full rounded-[26px] border border-black/10 bg-white p-4 sm:p-6 shadow-[0_4px_12px_rgba(0,0,0,0.10)] text-neutral-950">
+          {splitPhrase(p.body).map((text,index)=>
+            <button key={index} type="button" onClick={()=>copy(p,index,text)}
+              className={'block w-full min-h-11 text-left whitespace-pre-wrap [overflow-wrap:anywhere] active:bg-neutral-100 '+
+                (index===0?'px-1 py-2 text-xl font-bold leading-tight':'mt-3 rounded-2xl border border-neutral-300 px-3 py-2.5 text-base leading-snug')}>
+              {(p.copied||p.parts?.includes(index))&&<Check aria-label="Já copiada" className="float-right ml-1 text-green-600" size={18} strokeWidth={3}/>}{text}
+            </button>)}
+        </article>)}
     </div>
     <div ref={end}>{failed?<button onClick={()=>refresh(n=>n+1)}>Falha ao carregar frases. Tentar novamente</button>:!items.length?'Nenhuma frase disponível.':null}</div>
   </section>
