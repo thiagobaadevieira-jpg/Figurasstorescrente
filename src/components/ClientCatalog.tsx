@@ -88,7 +88,8 @@ export function ClientCatalog({
   const [showGuide,setShowGuide]=useState(false)
   const [gridDarkness, setGridDarkness] = useState(defaultGridDarkness);
 
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedIds,setCopiedIds]=useState<Record<string,number>>({})
+  const hold=useStickerHold(item=>void handleCopySticker(item,true))
   const thumbnail = useRef<HTMLImageElement | null>(null);
   const [preview, setPreview] = useState<Sticker | null>(null);
   const [copying, setCopying] = useState(false);
@@ -191,7 +192,7 @@ export function ClientCatalog({
     });
   }
 
-  async function handleCopySticker(sticker: Sticker) {
+  async function handleCopySticker(sticker: Sticker,quick=false) {
     // Call copyStickerAsPng immediately inside click handler to preserve Safari gesture token
     if (copying) return;
     setCopying(true);
@@ -203,12 +204,17 @@ export function ClientCatalog({
       setToast({ sticker, mode: 'fallback' });
       return;
     }
-    setCopiedId(sticker.id);
-    setToast({ sticker, mode: result.status });
-
-    window.setTimeout(() => {
-      setCopiedId((current) => (current === sticker.id ? null : current));
-    }, 1700);
+    const stamp=performance.now()
+    setCopiedIds(old=>({...old,[sticker.id]:stamp}))
+    setToast(quick?null:{sticker,mode:result.status})
+    window.setTimeout(()=>{
+      setCopiedIds(old=>{
+        if(old[sticker.id]!==stamp)return old
+        const next={...old}
+        delete next[sticker.id]
+        return next
+      })
+    },2000);
 
     // Update server copy count quietly
     api
@@ -265,8 +271,8 @@ export function ClientCatalog({
     if(!coverList.length||(!home&&(activeTab!=='categories'||selectedCategoryId)))return;
     const connection=(navigator as Navigator & {connection?:{saveData?:boolean}}).connection;
     if(connection?.saveData)return;
-    const count=window.matchMedia('(min-width: 1024px)').matches?6:window.matchMedia('(min-width: 640px)').matches?4:3;
-    const urls=(home?coverList.slice(0,count):coverList.slice(3)).filter(Boolean);
+    const count=6;
+    const urls=(home?coverList.slice(0,count):coverList.slice(count)).filter(Boolean);
     let stopped=false;
     async function warm(){
       // Keep background requests below the priority of visible covers.
@@ -278,8 +284,8 @@ export function ClientCatalog({
         await img.decode().catch(()=>{});
       }
     }
-    const timer=window.setTimeout(()=>{void warm()},home?120:350);
-    return ()=>{stopped=true;window.clearTimeout(timer)};
+    for(let i=0;i<3;i++)void warm();
+    return ()=>{stopped=true};
   },[activeTab,selectedCategoryId,coverList]);
 
   const categoryNameMap = useMemo(() => {
@@ -331,7 +337,7 @@ export function ClientCatalog({
   const renderStickerGrid = (items: Sticker[], showCategoryMeta = false) => (
     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-5">
       {items.map((sticker) => {
-        const isCopied = copiedId === sticker.id;
+        const isCopied = copiedIds[sticker.id]!==undefined;
         const isFav = favorites.includes(sticker.id);
         return (
           <div key={sticker.id} className="group flex flex-col">
@@ -345,14 +351,16 @@ export function ClientCatalog({
                   setPreview(sticker);
                 }}
                 aria-haspopup="dialog"
+                {...hold(sticker)}
+                style={{WebkitTouchCallout:'none',userSelect:'none',WebkitUserSelect:'none',WebkitTapHighlightColor:'transparent'}}
                 aria-label={`Ampliar figurinha ${sticker.title}`}
                 className={`no-save-callout relative w-full aspect-square rounded-2xl border p-4 sm:p-5 flex items-center justify-center transition-all duration-150 cursor-pointer active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E] bg-checker-light border-black/10 ${
                   isCopied
-                    ? 'ring-2 ring-[#F9412E] border-[#F9412E]'
+                    ? 'ring-2 ring-emerald-500 border-emerald-500 shadow-[0_0_16px_4px_rgba(16,185,129,0.55)]'
                     : 'hover:border-[#F9412E]/55'
                 }`}
               >
-                <div className="w-full h-full transition-transform duration-150 group-hover:scale-[1.04]">
+                <div className="pointer-events-none w-full h-full transition-transform duration-150 group-hover:scale-[1.04]">
                   <StickerPreview sticker={sticker} />
                 </div>
 
@@ -360,7 +368,7 @@ export function ClientCatalog({
                 <span
                   className={`pointer-events-none absolute inset-x-3 bottom-3 py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all duration-150 ${
                     isCopied
-                      ? 'bg-[#F9412E] text-white opacity-100 translate-y-0'
+                      ? 'bg-emerald-700 text-white opacity-100 translate-y-0'
                       : 'bg-[#2C081C]/90 text-white opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0'
                   }`}
                 >
@@ -897,9 +905,9 @@ export function ClientCatalog({
                     >
                       <div className={category.coverUrl ? 'w-full shrink-0' : 'aspect-[8/5] sm:aspect-auto sm:h-48 w-full bg-[#1E121A] overflow-hidden'}>
                         {category.coverUrl ? (
-                          <CategoryImage key={category.coverUrl} src={categoryCoverSrc(category.coverUrl)} alt={'Capa de '+category.name} early={index<3} />
+                          <CategoryImage preview={category.coverPreview} info={category.coverInfo} key={category.coverUrl} src={categoryCoverSrc(category.coverUrl)} alt={'Capa de '+category.name} early={index<6} />
                         ) : samples.length ? (
-                          <CategoryMontage key={coverList[index]} src={coverList[index]} early={index<3} items={samples.slice(0,6)} />
+                          <CategoryMontage key={coverList[index]} src={coverList[index]} early={index<6} items={samples.slice(0,6)} />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-sm text-white/60">Sem figurinhas</div>
                         )}
@@ -1226,7 +1234,7 @@ function categoryCoverSrc(url:string){
   return /^\/uploads\/category-[\w-]+\.webp$/.test(url) ? url+'?fit=natural' : url;
 }
 
-function CategoryImage({src,alt,early,onError}:{src:string;alt:string;early:boolean;onError?:()=>void}){
+function CategoryImage({src,alt,early,onError,preview,info}:{preview?:string|null;info?:string|null;src:string;alt:string;early:boolean;onError?:()=>void}){
   const ref=useRef<HTMLImageElement>(null);
   useEffect(()=>{
     const image=ref.current;
@@ -1241,9 +1249,16 @@ function CategoryImage({src,alt,early,onError}:{src:string;alt:string;early:bool
     observer.observe(image);
     return ()=>observer.disconnect();
   },[src,early]);
-  return <img ref={ref} src={src} alt={alt} loading={early?'eager':'lazy'}
+  const [ready,setReady]=useState(false)
+  const dimensions=info?.match(/^(\d+)\s*×\s*(\d+)/)
+  const full=<img ref={ref} onLoad={()=>setReady(true)} src={src} alt={alt} loading={early?'eager':'lazy'}
     fetchPriority={early?'high':'auto'} decoding="async" onError={onError}
     className={alt?'block w-full h-auto':'w-full h-full object-contain bg-checker-light'}/>;
+  if(!alt||ready)return alt?<div>{full}</div>:full
+  return <div className="relative bg-[#F2EEEC]" style={{aspectRatio:dimensions?dimensions[1]+'/'+dimensions[2]:'16/9'}}>
+    {full}
+    {preview&&<img alt="" aria-hidden="true" src={'data:image/webp;base64,'+preview} className="absolute inset-0 w-full h-full object-contain"/>}
+  </div>
 }
 
 function CategoryMontage({src,items,early}:{src:string;items:Sticker[];early:boolean}){
@@ -1304,4 +1319,56 @@ function PromoCard({price,file,title,checkout,classes,children}:{price:string;fi
         className="flex items-center justify-center gap-2 m-3 p-3 rounded-xl bg-[#F9412E] hover:bg-[#E13220] font-bold text-center">Comprar agora{price} <ArrowRight size={18}/></a>
     </dialog>
   </>
+}
+
+function useStickerHold(copy:(item:Sticker)=>void){
+  const active=useRef<{id:number;x:number;y:number;start:number;timer?:number;done:boolean}|null>(null)
+  const blockClick=useRef(false)
+  function cancel(){
+    if(!active.current)return
+    window.clearTimeout(active.current.timer)
+    active.current=null
+    blockClick.current=true
+  }
+  useEffect(()=>cancel,[])
+  return (item:Sticker)=>({
+    onDragStart:(e:React.DragEvent)=>e.preventDefault(),
+    onPointerDown:(e:React.PointerEvent<HTMLButtonElement>)=>{
+      cancel()
+      if(!e.isPrimary||e.button!==0)return
+      blockClick.current=false
+      const p={id:e.pointerId,x:e.clientX,y:e.clientY,start:performance.now(),done:false,timer:undefined as number|undefined}
+      active.current=p
+      // Touch clipboard writes need a trusted release event, especially on iOS.
+      if(e.pointerType==='mouse')p.timer=window.setTimeout(()=>{
+        if(active.current!==p)return
+        p.done=true
+        blockClick.current=true
+        copy(item)
+      },450)
+    },
+    onPointerMove:(e:React.PointerEvent)=>{
+      const p=active.current
+      if(p&&p.id===e.pointerId&&Math.hypot(p.x-e.clientX,p.y-e.clientY)>12)cancel()
+    },
+    onPointerCancel:cancel,
+    onPointerLeave:cancel,
+    onPointerUp:(e:React.PointerEvent)=>{
+      const p=active.current
+      if(!p||p.id!==e.pointerId)return
+      window.clearTimeout(p.timer)
+      active.current=null
+      if(!p.done&&performance.now()-p.start>=450){
+        blockClick.current=true
+        copy(item)
+      }
+    },
+    onClickCapture:(e:React.MouseEvent)=>{
+      if(blockClick.current&&e.detail!==0){
+        e.preventDefault()
+        e.stopPropagation()
+      }
+      blockClick.current=false
+    }
+  })
 }

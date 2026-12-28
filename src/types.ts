@@ -3,6 +3,7 @@ export interface Category {
   name: string;
   slug: string;
   description: string;
+  coverPreview?: string | null;
   coverInfo?: string | null;
   coverUrl?: string | null;
   coverFilename?: string | null;

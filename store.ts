@@ -376,7 +376,10 @@ export async function customerCatalog(email:string){
   const [row]=await sql`select jsonb_build_object('accessMode','restricted','welcomeMessage',data->>'welcomeMessage','guideVideo',data->>'guideVideo','gridDarkness',data->'gridDarkness') as settings,
     (select data from colae.banners where id='home') as banner,
     (select encode(t.content,'base64') from colae.banners b join colae.thumbnails t on t.filename='tiny-v1:'||(b.data->>'filename') where b.id='home') as tiny,
-    (select json_agg(c.data order by (c.data->>'order')::int) from colae.categories c where ${visibleCategories()}) as categories,
+    (select json_agg(c.data::jsonb || jsonb_build_object('coverPreview',
+      (select encode(t.content,'base64') from colae.thumbnails t
+       where t.filename=c.data->>'coverFilename' and octet_length(t.content)<=16384))
+      order by (c.data->>'order')::int) from colae.categories c where ${visibleCategories()}) as categories,
     (select json_agg(s.data order by s.data->>'createdAt' desc,s.id) from colae.stickers s where ${visibleStickers()}) as stickers,
     (select json_object_agg(id,copies) from colae.sticker_stats) as counts,
     (select json_agg(json_build_object('id',p.id,'title',p.data->>'title','description',p.data->>'description',
