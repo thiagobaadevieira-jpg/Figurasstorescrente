@@ -137,10 +137,10 @@ export function ClientCatalog({
         setLazy(!!data.lazy)
         setIndexState(data.lazy?'loading':'ready')
         setResultKey('')
-        setCategories(data.categories);
+        setCategories(Array.isArray(data.categories)?data.categories:[]);
         setGuideVideo(data.settings?.guideVideo||'')
         setGridDarkness(data.settings?.gridDarkness ?? defaultGridDarkness);
-        setStickers(data.stickers);
+        setStickers(Array.isArray(data.stickers)?data.stickers:[]);
         setHomeBanner(data.homeBanner || DEFAULT_HOME_BANNER);
         setProducts(Array.isArray(data.products) ? data.products : []);
       })
@@ -270,6 +270,7 @@ export function ClientCatalog({
     const frame=requestAnimationFrame(()=>{
       api.categoryIndex(needsSamples,signal).then(data=>{
         if(signal.aborted)return
+        if(!Array.isArray(data.categories))throw Error('Categorias indisponíveis')
         setCategories(data.categories)
         setIndexState('ready')
       }).catch(()=>{if(!signal.aborted)setIndexState('error')})
@@ -1250,6 +1251,7 @@ function HomeCover({src,alt,tiny,priority,contain=false}:{
   useEffect(()=>{
     const media=window.matchMedia('(max-width: 639px)');
     const resize=()=>setWidth(media.matches?400:800);
+    if(!media.addEventListener)return;
     media.addEventListener('change',resize);
     return ()=>media.removeEventListener('change',resize);
   },[]);

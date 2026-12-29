@@ -53,7 +53,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globIgnores:['**/AdminPanel-*.js','**/ClientCatalog-*.js'],
+          globIgnores:['**/AdminPanel-*.js'],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//],
           runtimeCaching: [
