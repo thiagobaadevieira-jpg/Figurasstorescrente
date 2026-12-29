@@ -74,7 +74,13 @@ export function ClientCatalog({
   onLogout,
   onOpenAdmin,
 }: ClientCatalogProps) {
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [categories, setCategories] = useState<(Category & {samples?:Sticker[]})[]>([]);
+  const [lazy,setLazy]=useState(false)
+  const [indexState,setIndexState]=useState<'loading'|'ready'|'error'>('loading')
+  const [retryIndex,setRetryIndex]=useState(0)
+  const [retryItems,setRetryItems]=useState(0)
+  const [resultKey,setResultKey]=useState('')
+  const [itemError,setItemError]=useState('')
   const [stickers, setStickers] = useState<Sticker[]>([]);
   const [homeBanner, setHomeBanner] = useState<HomeBanner>(DEFAULT_HOME_BANNER);
   const [products, setProducts] = useState<ClientProduct[]>([]);
@@ -112,7 +118,8 @@ export function ClientCatalog({
   const [favorites, setFavorites] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem(FAVORITES_KEY);
-      return saved ? (JSON.parse(saved) as string[]) : [];
+      const ids=saved?JSON.parse(saved):[];
+      return Array.isArray(ids)?ids.filter(id=>typeof id==='string'&&id.length<=100):[];
     } catch {
       return [];
     }
@@ -124,9 +131,12 @@ export function ClientCatalog({
     setLoadError(null);
 
     api
-      .getCatalog(clientEmail, adminToken || undefined)
+      .getCatalog(clientEmail, adminToken || undefined,true)
       .then((data) => {
         if (!active) return;
+        setLazy(!!data.lazy)
+        setIndexState(data.lazy?'loading':'ready')
+        setResultKey('')
         setCategories(data.categories);
         setGuideVideo(data.settings?.guideVideo||'')
         setGridDarkness(data.settings?.gridDarkness ?? defaultGridDarkness);
@@ -161,7 +171,7 @@ export function ClientCatalog({
         if(!response.ok)return;
         const ids=await response.json();
         if(Array.isArray(ids)&&ids.sort().join(',')!==owned){
-          const data=await api.getCatalog(clientEmail);
+          const data=await api.getCatalog(clientEmail,undefined,true);
           if(!controller.signal.aborted)setProducts(data.products||[]);
         }
       }catch{}finally{pending=false}
@@ -250,6 +260,46 @@ export function ClientCatalog({
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
+  // Start after the first Home paint. Admin and local previews still use the full catalog.
+  const needsSamples=!homeBanner.imageUrl
+  useEffect(()=>{
+    if(!lazy||loading||loadError)return
+    const controller=new AbortController()
+    const {signal}=controller
+    setIndexState('loading')
+    const frame=requestAnimationFrame(()=>{
+      api.categoryIndex(needsSamples,signal).then(data=>{
+        if(signal.aborted)return
+        setCategories(data.categories)
+        setIndexState('ready')
+      }).catch(()=>{if(!signal.aborted)setIndexState('error')})
+    })
+    return ()=>{cancelAnimationFrame(frame);controller.abort()}
+  },[lazy,loading,loadError,clientEmail,retryIndex,needsSamples])
+
+  const view=activeTab==='favorites'?'favorites':activeTab!=='categories'?'':selectedCategoryId?'category':normalizedQuery?'search':''
+  const value=view==='favorites'?JSON.stringify(favorites):view==='category'?selectedCategoryId!:
+    view==='search'?normalizedQuery:''
+  const requestKey=view?JSON.stringify([view,value]):''
+  useEffect(()=>{
+    if(!lazy||!view||loading||loadError||requestKey===resultKey)return
+    const controller=new AbortController()
+    const {signal}=controller
+    setItemError('')
+    const timer=window.setTimeout(()=>{
+      api.stickerSubset(view,value,signal).then(rows=>{
+        if(signal.aborted)return
+        setStickers(rows)
+        setResultKey(requestKey)
+      }).catch(()=>{if(!signal.aborted)setItemError(requestKey)})
+    },view==='search'?250:0)
+    return ()=>{window.clearTimeout(timer);controller.abort()}
+  },[lazy,loading,loadError,view,value,requestKey,resultKey,retryItems,clientEmail])
+  const pendingItems=lazy&&!!requestKey&&resultKey!==requestKey
+  const itemStatus=itemError===requestKey?
+    <button type="button" onClick={()=>setRetryItems(n=>n+1)}>Falha ao carregar figurinhas. Tentar novamente</button>:
+    <p role="status">Carregando figurinhas…</p>
+
   const filteredCategories = useMemo(() => {
     if (!normalizedQuery) return categories;
     return categories.filter((cat) => {
@@ -257,17 +307,19 @@ export function ClientCatalog({
         cat.name.toLowerCase().includes(normalizedQuery) ||
         cat.description.toLowerCase().includes(normalizedQuery);
       if (matchCat) return true;
+      if(pendingItems)return false;
       const catStickers = stickersByCategory.get(cat.id) || [];
       return catStickers.some((s) => s.title.toLowerCase().includes(normalizedQuery));
     });
-  }, [categories, normalizedQuery, stickersByCategory]);
+  }, [categories, normalizedQuery, stickersByCategory,pendingItems]);
 
   const coverList=useMemo(()=>filteredCategories.map(category=>
-    categoryImage(category,stickersByCategory.get(category.id)??[])
+    categoryImage(category,category.samples??stickersByCategory.get(category.id)??[])
   ),[filteredCategories,stickersByCategory]);
 
   useEffect(()=>{
     const home=activeTab==='home';
+    if(home&&lazy)return;
     if(!coverList.length||(!home&&(activeTab!=='categories'||selectedCategoryId)))return;
     const connection=(navigator as Navigator & {connection?:{saveData?:boolean}}).connection;
     if(connection?.saveData)return;
@@ -286,7 +338,7 @@ export function ClientCatalog({
     }
     for(let i=0;i<3;i++)void warm();
     return ()=>{stopped=true};
-  },[activeTab,selectedCategoryId,coverList]);
+  },[activeTab,selectedCategoryId,coverList,lazy]);
 
   const categoryNameMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -299,12 +351,13 @@ export function ClientCatalog({
   const bannerPhrases = useMemo(() => {
     const category = categories.find(c => c.name.trim().toLowerCase() === 'frases');
     if (!category) return [];
-    return [...(stickersByCategory.get(category.id) ?? [])]
+    return [...(category.samples??stickersByCategory.get(category.id) ?? [])]
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
       .slice(0, 3);
   }, [categories, stickersByCategory]);
 
   const displayedStickers = useMemo(() => {
+    if(pendingItems)return [];
     if (activeTab === 'favorites') {
       const favSet = new Set(favorites);
       return stickers.filter(
@@ -326,7 +379,7 @@ export function ClientCatalog({
     activeTab,
     categoryNameMap,
     favorites,
-
+    pendingItems,
     normalizedQuery,
     selectedCategoryId,
     stickers,
@@ -472,7 +525,7 @@ export function ClientCatalog({
             <button
               type="button"
               onClick={() => {
-                setActiveTab('favorites');
+                setActiveTab('favorites'); setSearchQuery('');
                 setSelectedCategoryId(null);
               }}
               className={`py-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -751,7 +804,7 @@ export function ClientCatalog({
 
             </div>
 
-            {displayedStickers.length === 0 ? (
+            {pendingItems?itemStatus:displayedStickers.length === 0 ? (
               <div className="py-16 text-center rounded-2xl bg-white border border-[#4A0D2E]/10 px-6">
                 <p className="font-display font-bold text-lg text-[#4A0D2E]">
                   Nenhuma figurinha favoritada ainda
@@ -771,6 +824,8 @@ export function ClientCatalog({
               renderStickerGrid(displayedStickers)
             )}
           </div>
+        ) : lazy&&indexState!=='ready' ? (
+          indexState==='error'?<button type="button" onClick={()=>setRetryIndex(n=>n+1)}>Falha ao carregar categorias. Tentar novamente</button>:<p role="status">Carregando categorias…</p>
         ) : selectedCategory ? (
           /* Inside Category View — Shows all PNG stickers, click copies PNG */
           <div className="space-y-6">
@@ -823,7 +878,7 @@ export function ClientCatalog({
 
             </div>
 
-            {displayedStickers.length === 0 ? (
+            {pendingItems?itemStatus:displayedStickers.length === 0 ? (
               <div className="py-16 text-center rounded-2xl bg-white border border-[#4A0D2E]/10 px-6">
                 <p className="font-display font-bold text-lg text-[#4A0D2E]">
                   {normalizedQuery
@@ -880,7 +935,7 @@ export function ClientCatalog({
 
             {/* Category Cards Grid */}
             <section>
-            {filteredCategories.length === 0 ? (
+            {pendingItems?itemStatus:filteredCategories.length === 0 ? (
               <div className="py-16 text-center rounded-2xl bg-white border border-[#4A0D2E]/10 px-6">
                 <p className="font-display font-bold text-lg text-[#4A0D2E]">
                   Nenhuma categoria encontrada
@@ -892,7 +947,7 @@ export function ClientCatalog({
             ) : (
               <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
                 {filteredCategories.map((category,index) => {
-                  const samples = stickersByCategory.get(category.id) ?? [];
+                  const samples = category.samples??stickersByCategory.get(category.id) ?? [];
                   return (
                     <button
                       key={category.id}
@@ -931,7 +986,7 @@ export function ClientCatalog({
             </section>
 
             {/* Instant sticker results when user searches on the home screen */}
-            {normalizedQuery && displayedStickers.length > 0 && (
+            {!pendingItems && normalizedQuery && displayedStickers.length > 0 && (
               <section className="pt-4 border-t border-[#4A0D2E]/8 space-y-4">
                 <div className="flex items-center justify-between gap-4">
                   <h2 className="font-display font-bold text-xl text-[#4A0D2E]">
@@ -1085,7 +1140,7 @@ export function ClientCatalog({
           <button
             type="button"
             onClick={() => {
-              setActiveTab('favorites');
+              setActiveTab('favorites'); setSearchQuery('');
               setSelectedCategoryId(null);
             }}
             aria-current={activeTab === 'favorites' ? 'page' : undefined}

@@ -106,11 +106,28 @@ export const api = {
     });
   },
 
-  getCatalog(clientEmail?: string, adminToken?: string): Promise<CatalogResponse> {
+  getCatalog(clientEmail?: string, adminToken?: string, homeOnly=false): Promise<CatalogResponse & {lazy?:boolean}> {
     const headers: Record<string, string> = {};
     if (clientEmail) headers['x-client-email'] = clientEmail;
     if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
-    return requestJson('/api/catalog', { headers });
+    return requestJson(homeOnly?'/api/catalog?view=home':'/api/catalog', { headers });
+  },
+
+  categoryIndex(samples:boolean,signal:AbortSignal){
+    return requestJson<{categories:(Category & {samples?:Sticker[]})[]}>('/api/catalog?view=categories&samples='+(samples?'1':'0'),{signal})
+  },
+
+  async stickerSubset(view:string,value:string,signal:AbortSignal):Promise<Sticker[]>{
+    const get=async(params:URLSearchParams)=>(await requestJson<{stickers:Sticker[]}>('/api/catalog?'+params,{signal})).stickers
+    if(view!=='favorites')return get(new URLSearchParams({view,value}))
+    const ids:string[]=JSON.parse(value)
+    const rows:Sticker[]=[]
+    for(let i=0;i<ids.length;i+=50){
+      const params=new URLSearchParams({view})
+      ids.slice(i,i+50).forEach(id=>params.append('ids',id))
+      rows.push(...await get(params))
+    }
+    return rows.sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt))
   },
 
   recordCopy(stickerId: string): Promise<{ ok: boolean; copyCount: number }> {

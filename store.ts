@@ -372,16 +372,17 @@ export async function publicSummary(){
   return {accessMode:'restricted',welcomeMessage:row.message,categoryCount:row.categories,stickerCount:row.stickers};
 }
 
-export async function customerCatalog(email:string){
+export async function customerCatalog(email:string,homeOnly=false){
   const [row]=await sql`select jsonb_build_object('accessMode','restricted','welcomeMessage',data->>'welcomeMessage','guideVideo',data->>'guideVideo','gridDarkness',data->'gridDarkness') as settings,
     (select data from colae.banners where id='home') as banner,
     (select encode(t.content,'base64') from colae.banners b join colae.thumbnails t on t.filename='tiny-v1:'||(b.data->>'filename') where b.id='home') as tiny,
-    (select json_agg(c.data::jsonb || jsonb_build_object('coverPreview',
+    ${homeOnly?sql``:sql`    (select json_agg(c.data::jsonb || jsonb_build_object('coverPreview',
       (select encode(t.content,'base64') from colae.thumbnails t
        where t.filename=c.data->>'coverFilename' and octet_length(t.content)<=16384))
       order by (c.data->>'order')::int) from colae.categories c where ${visibleCategories()}) as categories,
     (select json_agg(s.data order by s.data->>'createdAt' desc,s.id) from colae.stickers s where ${visibleStickers()}) as stickers,
     (select json_object_agg(id,copies) from colae.sticker_stats) as counts,
+`}
     (select json_agg(json_build_object('id',p.id,'title',p.data->>'title','description',p.data->>'description',
       'tiny',(select encode(t.content,'base64') from colae.thumbnails t where t.filename='tiny-v1:'||(p.data->>'coverFilename')),'coverUrl',p.data->>'coverUrl','salesUrl',p.data->>'salesUrl','postCta',p.data->>'postCta','videoFile',p.data->>'videoFile','priceLabel',p.data->>'priceLabel',
       'accessType',p.data->>'accessType','linkedCategoryId',p.data->>'linkedCategoryId','order',p.data->'order',
@@ -391,8 +392,32 @@ export async function customerCatalog(email:string){
       left join colae.product_deliveries d on d.id=a.product_id where (p.data->>'active')::boolean) as products
     from colae.app_settings where id='main'`;
   const {title,subtitle,ctaLabel,imageUrl}=row.banner??{};
-  return {settings:row.settings,homeBanner:{title,subtitle,ctaLabel,imageUrl,tiny:row.tiny},categories:row.categories??[],
+  return {lazy:homeOnly,settings:row.settings,homeBanner:{title,subtitle,ctaLabel,imageUrl,tiny:row.tiny},categories:row.categories??[],
     stickers:(row.stickers??[]).map((s:any)=>({...s,copyCount:row.counts?.[s.id]??0})),products:row.products??[]};
+}
+export async function categoryIndex(samples:boolean){
+  const [row]=await sql`select ${categoryPreview(samples)} as categories`
+  return {categories:row.categories??[]}
+}
+function categoryPreview(samples:boolean){
+  return sql`(select json_agg(c.data::jsonb || jsonb_build_object('samples',
+      case when nullif(c.data->>'coverUrl','') is null or (${samples}::boolean and lower(trim(c.data->>'name'))='frases') then
+        (select json_agg(sample.data) from (select s.data from colae.stickers s
+          where s.category_id=c.id and ${visibleStickers()}
+          order by s.data->>'createdAt' desc,s.id limit 6) sample) end,
+      'coverPreview',
+      (select encode(t.content,'base64') from colae.thumbnails t
+       where t.filename=c.data->>'coverFilename' and octet_length(t.content)<=16384))
+      order by (c.data->>'order')::int) from colae.categories c where ${visibleCategories()})`
+}
+export async function stickerSubset(view:'category'|'search'|'favorites',value:string,ids:string[]){
+  if(view==='favorites'&&!ids.length)return {stickers:[]}
+  const filter=view==='category'?sql`s.category_id=${value}`:
+    view==='search'?sql`strpos(lower(s.data->>'title'),lower(${value}::text))>0`:sql`s.id in ${sql(ids)}`
+  const rows=await sql`select s.data,coalesce(t.copies,0) as copies from colae.stickers s
+    left join colae.sticker_stats t on t.id=s.id where ${visibleStickers()} and ${filter}
+    order by s.data->>'createdAt' desc,s.id`
+  return {stickers:rows.map(r=>({...r.data,copyCount:r.copies}))}
 }
 export async function copyOne(id:string){
   const [row]=await sql`insert into colae.sticker_stats as t(id,copies)

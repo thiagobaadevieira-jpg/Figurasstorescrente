@@ -1,5 +1,5 @@
 import {optimizeCover} from './cover.js';
-import {publicArtList,publicArt,loginAllowed,signInClient,endClientSession,sessionEmail,publicSummary,customerCatalog,copyOne,mediaBytes,homeCover,smallPreview} from './store.js';
+import {publicArtList,publicArt,loginAllowed,signInClient,endClientSession,sessionEmail,publicSummary,customerCatalog,categoryIndex,stickerSubset,copyOne,mediaBytes,homeCover,smallPreview} from './store.js';
 import {registerKiwi,simulateKiwi} from './kiwify.js';
 import {parseSale,decide} from './cakto.js';
 import {phraseClient,phrasePage,markPhrase,addPhrases,changePhrase,gifPage,gifBytes,addGif,deleteGif,clientAccess,promoUpload,addPng,packFiles,removePng,ownedProducts,logReceipt,receipts,integration,saveIntegration,recordSale} from './store.js';
@@ -669,7 +669,20 @@ export async function startServer() {
     });
     app.get('/api/catalog',async(req,res,next)=>{
       if(res.locals.admin)return next();
-      try{const start=performance.now();const data=await customerCatalog(String(req.headers['x-client-email']));res.set('Server-Timing','catalog;dur='+(performance.now()-start).toFixed(1));res.json(data)}catch{res.sendStatus(503)}
+      try{
+        const {view,value,ids}=req.query
+        if(view==='categories')return res.json(await categoryIndex(req.query.samples==='1'))
+        if(view==='category'||view==='search'){
+          if(typeof value!=='string'||!value.trim()||value.length>500)return res.sendStatus(400)
+          return res.json(await stickerSubset(view,value,[]))
+        }
+        if(view==='favorites'){
+          const list=Array.isArray(ids)?ids:[ids]
+          if(list.length>50||list.some(id=>typeof id!=='string'||id.length>100))return res.sendStatus(400)
+          return res.json(await stickerSubset(view,'',list as string[]))
+        }
+        const start=performance.now()
+        const data=await customerCatalog(String(req.headers['x-client-email']),view==='home');res.set('Server-Timing','catalog;dur='+(performance.now()-start).toFixed(1));res.json(data)}catch{res.sendStatus(503)}
     });
     app.post('/api/stickers/:id/copy',async(req,res)=>{
       try{
