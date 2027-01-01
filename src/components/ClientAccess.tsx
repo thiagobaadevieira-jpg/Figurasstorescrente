@@ -20,10 +20,10 @@ export function ClientAccess({client,token,close,saved}:Props){
   },[])
   useEffect(()=>{
     const controller=new AbortController()
-    setError('');setRows([]);setChanges({})
+    setError('');setVersion('');setRows([]);setChanges({})
     fetch(url,{headers:{Authorization:'Bearer '+token},signal:controller.signal})
       .then(r=>{if(!r.ok)throw Error();return r.json()})
-      .then(data=>{if(!controller.signal.aborted){setRows(data.rows);setVersion(data.version)}})
+      .then(data=>{if(!controller.signal.aborted){setRows(data.rows.filter((r:Row)=>r.id!=='main'));setVersion(data.version)}})
       .catch(()=>{if(!controller.signal.aborted)setError('Não foi possível carregar os acessos.')})
     return ()=>controller.abort()
   },[url,token,reload])
@@ -59,13 +59,13 @@ export function ClientAccess({client,token,close,saved}:Props){
         <button type="button" disabled={busy} onClick={close} aria-label="Fechar" className="text-2xl size-10 shrink-0 rounded-full hover:bg-stone-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F9412E]">×</button>
       </header>
       <fieldset disabled={busy} className="min-w-0 min-h-0 overflow-y-auto overscroll-contain px-4">
-        {!rows.length&&!error&&<p className="py-5">Carregando acessos…</p>}
+        {!rows.length&&!error&&<p className="py-5">{version?'Nenhum produto extra cadastrado.':'Carregando acessos…'}</p>}
         {!!rows.length&&<>
           <div className="flex gap-2 flex-wrap py-4 text-xs font-semibold">
             <button type="button" className="rounded-xl border p-3 text-emerald-800" onClick={()=>all(true)}>Liberar todos</button>
             <button type="button" className="rounded-xl border p-3 text-red-700" onClick={()=>all(false)}>Bloquear todos</button>
           </div>
-          <p className="text-xs text-stone-600 pb-3">Figurinhas controla a entrada no painel. Bloquear esse acesso impede o uso dos demais produtos.</p>
+          <p className="text-xs text-stone-600 pb-3">As alterações valem apenas para os produtos extras.</p>
           {rows.map(r=><div key={r.id} className="border-t border-stone-200 py-3">
             <div className="flex gap-2 items-center justify-between">
               <div className="min-w-0"><p className="font-semibold break-words">{r.title}{!r.visible?' · Oculto na Home':''}</p>

@@ -564,8 +564,8 @@ export async function clientAccess(id:string,edit?:{version:string;changes:Acces
       order by (p.data->>'order')::int,p.id`
     const events=await tx`select data from colae.webhook_events where data->>'email'=${client.data.email} order by received_at desc`
     const manual:Record<string,string>={...client.data.manualGrants}
-    const rows=[{id:'main',title:'Figurinhas',visible:true,enabled:!!client.data.authorized},...products].map(p=>{
-      const history=events.map(e=>e.data).filter(e=>p.id==='main'?[mainId,'figurinhas-kiwify'].includes(e.productId):e.productId===p.id)
+    const rows=products.filter(p=>p.id!=='main').map(p=>{
+      const history=events.map(e=>e.data).filter(e=>e.productId===p.id)
       const revoked=new Set(history.filter(e=>e.action==='revoke').map(e=>e.orderId))
       const order=history.find(e=>e.action==='grant'&&e.orderId&&!revoked.has(e.orderId))
       const stamp=manual[p.id]
@@ -584,11 +584,7 @@ export async function clientAccess(id:string,edit?:{version:string;changes:Acces
       const key=change.id
       if(change.enabled)manual[key]=now
       else delete manual[key]
-      if(key==='main'){
-        client.data.authorized=change.enabled
-        client.data.caktoManaged=false
-        if(!change.enabled)await tx`delete from colae.client_sessions where client_id=${id}`
-      }else if(change.enabled){
+      if(change.enabled){
         await tx`insert into colae.product_access(product_id,client_id) values(${key},${id}) on conflict do nothing`
       }else{
         await tx`delete from colae.product_access where product_id=${key} and client_id=${id}`
